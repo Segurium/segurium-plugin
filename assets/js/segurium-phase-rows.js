@@ -4,24 +4,22 @@
 (function () {
     'use strict';
 
+    var rows = document.getElementById('segurium-phase-rows');
+    if (!rows) return;
+
     var sa = window.seguriumAdmin;
     var cfg = window.seguriumPhaseRows;
-    if (!sa || !cfg) return;
-
-    var scanBtn = sa.el('segurium-ss-scan-btn');
+    var scanBtn = sa && sa.el('segurium-ss-scan-btn');
     var scanArea = scanBtn && scanBtn.closest('.segurium-ss-scan-area');
-    if (!scanArea) return;
+    if (!cfg || !scanArea) {
+        rows.hidden = true;
+        return;
+    }
 
     // These phases have a summary of their own on their tab.
     var OWN_SUMMARY = { files: true, integrity: true, self_check: true };
 
     var i18n = sa.i18n || {};
-
-    var rows = document.createElement('ol');
-    rows.id = 'segurium-phase-rows';
-    rows.className = 'segurium-phase-rows';
-    rows.hidden = true;
-    scanArea.insertAdjacentElement('afterend', rows);
 
     function label(map, key) {
         return Object.prototype.hasOwnProperty.call(map || {}, key) ? map[key] : key;
@@ -55,6 +53,7 @@
 
     function render(run) {
         rows.textContent = '';
+        rows.removeAttribute('aria-busy');
         rows.hidden = !run;
         if (!run) return;
         rows.setAttribute('data-run-id', run.run_id);
@@ -94,6 +93,7 @@
                 render(response.data.run);
             } else {
                 missed = true;
+                if (rows.querySelector('.segurium-skeleton-row')) rows.hidden = true;
             }
         });
     }

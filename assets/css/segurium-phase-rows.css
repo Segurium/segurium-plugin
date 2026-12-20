@@ -36,6 +36,16 @@
 	color: #50575e;
 }
 
+/* An inline bar keeps the text line box, so a placeholder row is as tall as a drawn row. */
+.segurium-skeleton-row .segurium-skeleton {
+	display: inline-block;
+	vertical-align: middle;
+}
+
+.segurium-skeleton-row .segurium-phase-state {
+	width: 60px;
+}
+
 .segurium-phase-row[data-status="running"] .segurium-phase-state {
 	color: var(--segurium-accent, #2271b1);
 }

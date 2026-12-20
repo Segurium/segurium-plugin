@@ -143,12 +143,21 @@ final class Segurium_Scan_Phase_Integrity implements Segurium_Scan_Phase {
 	 *
 	 * @param string $reason_code Reason code.
 	 * @param bool   $cleanup     Whether to remove the state now.
-	 * @param array  $detail      Unused: the engine's message carries no extra fields.
+	 * @param array  $detail      Extra fields for the engine's `scan_aborted`.
 	 * @return void
 	 */
 	public function mark_aborted( $reason_code, $cleanup, array $detail ) {
-		unset( $detail );
-		$this->engine()->mark_aborted( $reason_code, $cleanup );
+		$this->engine()->mark_aborted( $reason_code, $cleanup, $detail );
+	}
+
+	/**
+	 * Why the last load_state() failed.
+	 *
+	 * @return array Empty when the engine reports no fault.
+	 */
+	public function load_fault() {
+		$engine = $this->engine();
+		return method_exists( $engine, 'load_fault' ) ? (array) $engine->load_fault() : array();
 	}
 
 	/**

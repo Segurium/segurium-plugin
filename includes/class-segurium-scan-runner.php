@@ -138,6 +138,26 @@ final class Segurium_Scan_Runner {
 	 */
 	const ENGINE_LOAD_FAIL_KV_PREFIX = 'scan_engine_load_fail:';
 
+	const LAST_EXCEPTION_KV_PREFIX   = 'scan_last_exception:';
+	const LAST_EXCEPTION_MESSAGE_MAX = 300;
+
+	const FATAL_ERROR_TYPES = array(
+		E_ERROR             => 'E_ERROR',
+		E_PARSE             => 'E_PARSE',
+		E_CORE_ERROR        => 'E_CORE_ERROR',
+		E_COMPILE_ERROR     => 'E_COMPILE_ERROR',
+		E_USER_ERROR        => 'E_USER_ERROR',
+		E_RECOVERABLE_ERROR => 'E_RECOVERABLE_ERROR',
+	);
+
+	/**
+	 * Failed completions per phase. A worker killed inside a listener counts
+	 * none: Auto-Fix resumes on the next replay of the listeners.
+	 */
+	const COMPLETION_MAX_FAILURES = 3;
+
+	const COMPLETION_FAILURES_KV_PREFIX = 'scan_completion_failures:';
+
 	/**
 	 * Safety margin (seconds) deducted from `max_execution_time` when
 	 * computing the effective tick budget. Leaves room for the chunk
@@ -272,6 +292,28 @@ final class Segurium_Scan_Runner {
 	private static $active_mutex_ttl = 0;
 
 	/**
+	 * Scan ID of the lock the running tick holds, '' outside a tick.
+	 *
+	 * @var string
+	 */
+	private static $tick_scan_id = '';
+
+	/**
+	 * Output buffer level of the buffer the running tick opened, 0 for none.
+	 *
+	 * @var int
+	 */
+	private static $tick_ob_level = 0;
+
+	/**
+	 * Second reference to `$wpdb` while a tick runs. Before PHP ends the
+	 * output buffers it drops every global object nothing else references.
+	 *
+	 * @var wpdb|null
+	 */
+	private static $tick_db = null;
+
+	/**
 	 * Mark the current request as a runner-observer request so the
 	 * shutdown handler treats it as the privileged driver — same flag
 	 * `ajax_tick()` flips. Public for the REST controller in
@@ -325,6 +367,7 @@ final class Segurium_Scan_Runner {
 	const REASON_ABORTED_ORPHANED           = 'ABORTED_ORPHANED';
 	const REASON_ABORTED_UPLOAD_CAPACITY    = 'ABORTED_UPLOAD_CAPACITY';
 	const REASON_ABORTED_QUEUE_FULL         = 'ABORTED_QUEUE_FULL';
+	const REASON_ABORTED_COMPLETION_FAILED  = 'ABORTED_COMPLETION_FAILED';
 
 	const FAULT_ORCHESTRATOR_STATE = 'orchestrator_state';
 
@@ -666,6 +709,178 @@ final class Segurium_Scan_Runner {
 				$e->getLine()
 			)
 		);
+	}
+
+	/**
+	 * Keep a Throwable that ended a tick, while the tick's run still holds
+	 * the lock, for the phase's next `scan_aborted`.
+	 *
+	 * @param string    $scan_id Scan ID of the lock the tick held, '' for none.
+	 * @param Throwable $e       Captured throwable.
+	 * @return void
+	 */
+	private static function record_exception( $scan_id, $e ) {
+		if ( '' === (string) $scan_id ) {
+			return;
+		}
+		try {
+			$lock = Segurium_Scan_Lock::get();
+			if ( null !== $lock && (string) $lock['scan_id'] === (string) $scan_id ) {
+				self::store_failure( $scan_id, get_class( $e ), $e->getMessage(), $e->getFile(), $e->getLine() );
+			}
+		} catch ( Throwable $store_exc ) {
+			self::log_exception( 'record_exception', $store_exc );
+		}
+	}
+
+	/**
+	 * Keep a fatal error that ended a tick, for the phase's next `scan_aborted`.
+	 *
+	 * @param string     $scan_id Scan ID of the lock the tick held.
+	 * @param array|null $error   An error_get_last() entry.
+	 * @return void
+	 */
+	public static function record_fatal( $scan_id, $error ) {
+		if ( ! is_array( $error ) || ! isset( $error['type'] ) || ! array_key_exists( $error['type'], self::FATAL_ERROR_TYPES ) ) {
+			return;
+		}
+		try {
+			self::store_failure(
+				$scan_id,
+				self::FATAL_ERROR_TYPES[ $error['type'] ],
+				isset( $error['message'] ) ? $error['message'] : '',
+				isset( $error['file'] ) ? $error['file'] : '',
+				isset( $error['line'] ) ? $error['line'] : 0
+			);
+		} catch ( Throwable $e ) {
+			self::log_exception( 'record_fatal', $e );
+		}
+	}
+
+	/**
+	 * Write the failure record of a scan.
+	 *
+	 * @param string $scan_id Scan ID.
+	 * @param string $kind    Throwable class, or the name of the fatal error type.
+	 * @param string $message Error message.
+	 * @param string $file    File the failure was raised in.
+	 * @param int    $line    Line of the file.
+	 * @return void
+	 */
+	private static function store_failure( $scan_id, $kind, $message, $file, $line ) {
+		$kind  = (string) $kind;
+		$at    = basename( (string) $file ) . ':' . (int) $line;
+		$prev  = self::last_exception( $scan_id );
+		$count = isset( $prev['class'], $prev['at'], $prev['count'] ) && $prev['class'] === $kind && $prev['at'] === $at ? (int) $prev['count'] + 1 : 1;
+		Segurium_Storage::table_upsert(
+			'runtime_kv',
+			array(
+				'kv_key'     => self::LAST_EXCEPTION_KV_PREFIX . $scan_id,
+				'kv_value'   => (string) wp_json_encode(
+					array(
+						'class'   => $kind,
+						'message' => self::host_free_message( (string) $message ),
+						'at'      => $at,
+						'count'   => $count,
+					),
+					JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE
+				),
+				'updated_at' => time(),
+			),
+			array( 'kv_key' )
+		);
+	}
+
+	/**
+	 * Failure record of a scan.
+	 *
+	 * @param string $scan_id Scan ID.
+	 * @return array Empty when no tick of the scan failed.
+	 */
+	private static function last_exception( $scan_id ) {
+		$record = json_decode(
+			(string) Segurium_Storage::table_get_var(
+				'runtime_kv',
+				'SELECT kv_value FROM {{table}} WHERE kv_key = %s',
+				array( self::LAST_EXCEPTION_KV_PREFIX . $scan_id )
+			),
+			true
+		);
+		return is_array( $record ) ? $record : array();
+	}
+
+	/**
+	 * A message whose absolute paths keep only a file name with an extension,
+	 * capped at LAST_EXCEPTION_MESSAGE_MAX bytes.
+	 *
+	 * @param string $message Error message.
+	 * @return string
+	 */
+	private static function host_free_message( $message ) {
+		$message = (string) preg_replace_callback(
+			'#(?<![^\s\'"(=\[:])(?:[A-Za-z]:)?(?:[\\\\/][^\s\\\\/\'"():,;]+)+[\\\\/]?#',
+			static function ( $path ) {
+				$name = preg_match( '#[\\\\/]$#', $path[0] ) ? '' : basename( str_replace( '\\', '/', $path[0] ) );
+				return preg_match( '/\.[A-Za-z0-9]{1,8}$/', $name ) ? $name : '';
+			},
+			$message
+		);
+		if ( strlen( $message ) <= self::LAST_EXCEPTION_MESSAGE_MAX ) {
+			return $message;
+		}
+		return function_exists( 'mb_strcut' ) ? mb_strcut( $message, 0, self::LAST_EXCEPTION_MESSAGE_MAX, 'UTF-8' ) : substr( $message, 0, self::LAST_EXCEPTION_MESSAGE_MAX );
+	}
+
+	/**
+	 * Open the output buffer whose final call records a fatal error that
+	 * ends the tick. PHP skips shutdown functions registered after the one a
+	 * fatal error ends, and ticks run inside the `shutdown` action, but it
+	 * still ends every open output buffer.
+	 *
+	 * @param string $scan_id Scan ID of the lock the tick holds.
+	 * @return void
+	 */
+	private static function watch_tick( $scan_id ) {
+		global $wpdb;
+		if ( ! ob_start( array( __CLASS__, 'tick_output_end' ) ) ) {
+			return;
+		}
+		self::$tick_scan_id  = (string) $scan_id;
+		self::$tick_ob_level = ob_get_level();
+		self::$tick_db       = $wpdb;
+	}
+
+	/**
+	 * Close the buffer of a tick that ended without a fatal error.
+	 *
+	 * @return void
+	 */
+	private static function unwatch_tick() {
+		self::$tick_scan_id = '';
+		if ( 0 === self::$tick_ob_level ) {
+			return;
+		}
+		while ( ob_get_level() >= self::$tick_ob_level ) {
+			if ( ! ob_end_flush() ) {
+				break;
+			}
+		}
+		self::$tick_ob_level = 0;
+		self::$tick_db       = null;
+	}
+
+	/**
+	 * Output handler of a tick's buffer.
+	 *
+	 * @param string $buffer Buffered output.
+	 * @param int    $phase  PHP_OUTPUT_HANDLER_* flags.
+	 * @return string The output, unchanged.
+	 */
+	public static function tick_output_end( $buffer, $phase ) {
+		if ( '' !== self::$tick_scan_id && ( $phase & PHP_OUTPUT_HANDLER_FINAL ) ) {
+			self::record_fatal( self::$tick_scan_id, error_get_last() );
+		}
+		return $buffer;
 	}
 
 	/**
@@ -1079,6 +1294,9 @@ final class Segurium_Scan_Runner {
 		if ( ! Segurium_Scan_Lock::release( $scan_id ) && null !== Segurium_Scan_Lock::get() ) {
 			return false;
 		}
+		if ( (string) $scan_id === self::$tick_scan_id ) {
+			self::$tick_scan_id = '';
+		}
 		wp_clear_scheduled_hook( self::TICK_HOOK );
 		return true;
 	}
@@ -1342,6 +1560,10 @@ final class Segurium_Scan_Runner {
 		$status    = self::status_for_reason( $reason_code );
 		$scan_id   = (string) $lock['scan_id'];
 		$scan_type = (string) $lock['scan_type'];
+		$failure   = 'aborted' === $status ? self::last_exception( $scan_id ) : array();
+		if ( ! empty( $failure ) ) {
+			$detail['last_exception'] = $failure;
+		}
 
 		$row_gone = true;
 		try {
@@ -1572,6 +1794,7 @@ final class Segurium_Scan_Runner {
 			case self::REASON_ABORTED_ORPHANED:
 			case self::REASON_ABORTED_UPLOAD_CAPACITY:
 			case self::REASON_ABORTED_QUEUE_FULL:
+			case self::REASON_ABORTED_COMPLETION_FAILED:
 			case self::REASON_RUNTIME_ERROR:
 				return 'aborted';
 			default:
@@ -1963,7 +2186,16 @@ final class Segurium_Scan_Runner {
 				return false;
 			}
 			if ( Segurium_Scan_Run::PHASE_DONE === $ended['status'] ) {
-				$run->complete_phase( $replay && $run->load_state() );
+				$listeners = $replay && $run->load_state();
+				$advanced  = self::complete_with_ceiling( $run, $listeners );
+				if ( null === $advanced ) {
+					// terminate() would relabel the phase's own end record and send a second end message.
+					$advanced = $run->fail_ended_phase( self::REASON_ABORTED_COMPLETION_FAILED, $listeners );
+				}
+				if ( ! $advanced ) {
+					// The clear below would drop the failure count of a phase that did not move.
+					return false;
+				}
 			} elseif ( Segurium_Scan_Run::PHASE_SKIPPED === $ended['status'] ) {
 				$run->complete_phase( false, $ended['error_code'] );
 			} elseif ( Segurium_Scan_Run::PHASE_CANCELLED === $ended['status'] ) {
@@ -1972,6 +2204,7 @@ final class Segurium_Scan_Runner {
 				$run->fail_phase( $ended['error_code'] );
 			}
 			if ( ! $run->is_over() ) {
+				self::clear_stuck_state( $run->run_id() );
 				return false;
 			}
 		}
@@ -2140,6 +2373,7 @@ final class Segurium_Scan_Runner {
 			}
 
 			$scan_id_for_exit = $lock['scan_id'];
+			self::watch_tick( $scan_id_for_exit );
 
 			try {
 				$engine = Segurium_Scan_Run::for_lock( $lock );
@@ -2502,7 +2736,19 @@ final class Segurium_Scan_Runner {
 					if ( ! empty( $result['completed'] ) ) {
 						// The listeners of the phase finish before the next
 						// phase starts; the lock is held throughout.
-						if ( ! $engine->complete_phase( true, isset( $result['skipped'] ) ? (string) $result['skipped'] : '' ) ) {
+						$advanced = self::complete_with_ceiling( $engine, true, isset( $result['skipped'] ) ? (string) $result['skipped'] : '' );
+						if ( null === $advanced && null !== $engine->phase_settled() ) {
+							$advance_lost = true;
+							break;
+						}
+						if ( null === $advanced ) {
+							if ( ! self::fail_phase( $engine, self::REASON_ABORTED_COMPLETION_FAILED ) ) {
+								$tick_outcome = 'completion_failed_abort';
+								return;
+							}
+							continue;
+						}
+						if ( ! $advanced ) {
 							$advance_lost = true;
 							break;
 						}
@@ -2556,6 +2802,7 @@ final class Segurium_Scan_Runner {
 					// The tick moved the scan forward, so any load failure it
 					// also saw was transient and the run ends here.
 					self::clear_engine_load_failures( $scan_id );
+					Segurium_Storage::table_delete( 'runtime_kv', array( 'kv_key' => self::LAST_EXCEPTION_KV_PREFIX . $scan_id ) );
 				} elseif ( $engine_load_failed ) {
 					$load_failures = self::increment_engine_load_failures( $scan_id );
 					self::debug(
@@ -2663,6 +2910,7 @@ final class Segurium_Scan_Runner {
 			}
 		} catch ( Throwable $e ) {
 			self::log_exception( 'life_support_system:' . $caller, $e );
+			self::record_exception( $scan_id_for_exit, $e );
 			$tick_outcome = 'threw';
 			try {
 				if ( null !== Segurium_Scan_Lock::get() ) {
@@ -2672,6 +2920,7 @@ final class Segurium_Scan_Runner {
 				unset( $ignored );
 			}
 		} finally {
+			self::unwatch_tick();
 			if ( '' !== (string) $mutex_token ) {
 				self::release_tick_mutex( $mutex_token );
 			}
@@ -3091,7 +3340,103 @@ final class Segurium_Scan_Runner {
 			'runtime_kv',
 			array( 'kv_key' => self::STUCK_COUNTER_KV_PREFIX . $scan_id )
 		);
+		Segurium_Storage::table_delete(
+			'runtime_kv',
+			array( 'kv_key' => self::LAST_EXCEPTION_KV_PREFIX . $scan_id )
+		);
+		Segurium_Storage::table_delete(
+			'runtime_kv',
+			array( 'kv_key' => self::COMPLETION_FAILURES_KV_PREFIX . $scan_id )
+		);
 		self::clear_engine_load_failures( $scan_id );
+	}
+
+	/**
+	 * Complete the current phase. A throw or a lost run-row write counts a
+	 * failure, unless the phase ended itself as skipped.
+	 *
+	 * @param Segurium_Scan_Run $run         Run holding the lock.
+	 * @param bool              $listeners   Fire the phase's completion listeners.
+	 * @param string            $skip_reason Reason code of a phase that ended itself as skipped.
+	 * @return bool|null True when the run advanced, false when it lost the
+	 *                   advance, null when the phase reached `COMPLETION_MAX_FAILURES`.
+	 * @throws Throwable The completion's own throw, below the ceiling.
+	 */
+	private static function complete_with_ceiling( Segurium_Scan_Run $run, $listeners, $skip_reason = '' ) {
+		$scan_id  = $run->run_id();
+		$phase_id = $run->phase_id();
+		$counted  = '' === (string) $skip_reason;
+		$failures = $counted ? self::completion_failures( $scan_id, $phase_id ) : 0;
+		$failure  = null;
+		if ( $failures < self::COMPLETION_MAX_FAILURES ) {
+			try {
+				if ( $run->complete_phase( $listeners, $skip_reason ) ) {
+					return true;
+				}
+			} catch ( Throwable $e ) {
+				$failure = $e;
+			}
+			if ( ! $counted ) {
+				return false;
+			}
+			++$failures;
+			Segurium_Storage::table_upsert(
+				'runtime_kv',
+				array(
+					'kv_key'     => self::COMPLETION_FAILURES_KV_PREFIX . $scan_id,
+					'kv_value'   => wp_json_encode(
+						array(
+							'phase'    => $phase_id,
+							'failures' => $failures,
+						)
+					),
+					'updated_at' => time(),
+				),
+				array( 'kv_key' )
+			);
+		}
+		if ( $failures < self::COMPLETION_MAX_FAILURES ) {
+			if ( null !== $failure ) {
+				throw $failure;
+			}
+			return false;
+		}
+		if ( null !== $failure ) {
+			self::log_exception( 'complete_phase', $failure );
+			self::record_exception( $scan_id, $failure );
+		}
+		self::debug(
+			'completion_failed_abort',
+			array(
+				'scan_id'  => $scan_id,
+				'phase'    => $phase_id,
+				'failures' => $failures,
+				'code'     => self::REASON_ABORTED_COMPLETION_FAILED,
+			)
+		);
+		return null;
+	}
+
+	/**
+	 * Failed completions of a phase. A row left by another phase counts zero.
+	 *
+	 * @param string $scan_id  Scan UUID.
+	 * @param string $phase_id Phase ID.
+	 * @return int
+	 */
+	private static function completion_failures( $scan_id, $phase_id ) {
+		$stored = json_decode(
+			(string) Segurium_Storage::table_get_var(
+				'runtime_kv',
+				'SELECT kv_value FROM {{table}} WHERE kv_key = %s',
+				array( self::COMPLETION_FAILURES_KV_PREFIX . $scan_id )
+			),
+			true
+		);
+		if ( ! is_array( $stored ) || ! isset( $stored['phase'], $stored['failures'] ) || (string) $phase_id !== $stored['phase'] ) {
+			return 0;
+		}
+		return (int) $stored['failures'];
 	}
 
 	/**

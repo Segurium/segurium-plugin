@@ -4,7 +4,7 @@ Tags: malware-removal, hacked, malware-scanner, virus-removal, antivirus
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.8.0
+Stable tag: 1.8.1
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -198,6 +198,12 @@ The SDK version bundled with this release is recorded in `freemius/start.php` (`
 
 == Changelog ==
 
+= 1.8.1 - 2026-12-20 =
+* Scan phases list shows placeholder rows while loading.
+* Cron and database scans run by default on new installs.
+* Stuck scan phases now fail quickly instead of blocking for hours.
+* Aborted scans report a clearer cause.
+
 = 1.8.0 - 2026-11-26 =
 * Browser uploads scan issue fixed.
 * Installer archives on the plugin and theme upload screen are checked by hash before install.
@@ -207,13 +213,5 @@ The SDK version bundled with this release is recorded in `freemius/start.php` (`
 * Tested with WordPress 7.2.
 * Minor UI fixes.
 * Added DB and cronjobs scans.
-
-= 1.7.0 - 2026-11-13 =
-* Stops plugin and theme installs w/ malware.
-* Detects & blocks malicious hidden administrator accounts.
-* Blocks administrators without 2FA, with a safety valve.
-* Recovers failed scans after engine load errors.
-* Minor UI fixes.
-* Improved translations.
 
 Older entries are in `changelog.txt`, which ships with the plugin, and the full history is published at [https://segurium.com/changelog/](https://segurium.com/changelog/).

@@ -29,11 +29,14 @@ final class Segurium_Scan_Run {
 
 	const REASON_SKIPPED_NEEDS = 'SKIPPED_NEEDS_FAILED_PHASE';
 
-	const FAULT_PHASE_INITIALIZE = 'phase_initialize';
-	const FAULT_START_DIED       = 'start_died';
-	const FAULT_LOCK_PHASE       = 'lock_phase';
+	const FAULT_PHASE_INITIALIZE  = 'phase_initialize';
+	const FAULT_START_DIED        = 'start_died';
+	const FAULT_LOCK_PHASE        = 'lock_phase';
+	const FAULT_MARK_RUNNING_LOST = 'mark_running_lost';
 
 	const WRITE_ATTEMPTS = 3;
+
+	const CONTENT_SWITCH_DEFAULT = 1;
 
 	const CONTENT_SWITCHES = array(
 		'scan_crons'     => array(
@@ -140,7 +143,7 @@ final class Segurium_Scan_Run {
 		$on = false;
 		foreach ( self::CONTENT_SWITCHES as $switch ) {
 			if ( $phase === $switch['phase'] ) {
-				$on = 1 === Segurium_Storage::setting_get_int( $switch['option'], 0 );
+				$on = 1 === Segurium_Storage::setting_get_int( $switch['option'], self::CONTENT_SWITCH_DEFAULT );
 			}
 		}
 		return true === apply_filters( 'segurium_scan_content_phases', $on, (string) $phase );
@@ -163,7 +166,7 @@ final class Segurium_Scan_Run {
 	public static function content_switches() {
 		$out = array();
 		foreach ( self::CONTENT_SWITCHES as $name => $switch ) {
-			$out[ $name ] = 1 === Segurium_Storage::setting_get_int( $switch['option'], 0 ) ? 'on' : 'off';
+			$out[ $name ] = 1 === Segurium_Storage::setting_get_int( $switch['option'], self::CONTENT_SWITCH_DEFAULT ) ? 'on' : 'off';
 		}
 		return $out;
 	}
@@ -362,6 +365,7 @@ final class Segurium_Scan_Run {
 				$run->complete_phase( false );
 			}
 			if ( $run->is_over() || $run->abort( Segurium_Scan_Runner::REASON_ABORTED_ORPHANED ) ) {
+				Segurium_Storage::table_delete( 'runtime_kv', array( 'kv_key' => Segurium_Scan_Runner::LAST_EXCEPTION_KV_PREFIX . $run_id ) );
 				++$closed;
 			}
 		}
@@ -491,7 +495,7 @@ final class Segurium_Scan_Run {
 			} elseif ( self::STATUS_CANCELLED === $this->status() ) {
 				$phase->mark_cancelled( $reason, true );
 			} else {
-				$phase->mark_aborted( $reason, true, array() );
+				$phase->mark_aborted( $reason, true, array( 'load_fault' => array( 'fault' => self::FAULT_MARK_RUNNING_LOST ) ) );
 			}
 			return false;
 		}
@@ -519,7 +523,12 @@ final class Segurium_Scan_Run {
 			return false;
 		}
 		if ( ! $start_pending || $this->is_over() || self::PHASE_PENDING !== $this->phase_status() || $this->awaits_start() ) {
-			return $phase->load_state();
+			$loaded = (bool) $phase->load_state();
+			$fault  = $loaded || ! method_exists( $phase, 'load_fault' ) ? array() : (array) $phase->load_fault();
+			if ( ! empty( $fault['fault'] ) ) {
+				$this->load_fault = $fault;
+			}
+			return $loaded;
 		}
 
 		if ( ! $this->point_lock() ) {
@@ -538,6 +547,7 @@ final class Segurium_Scan_Run {
 			return false;
 		}
 		if ( ! $this->mark_phase_running() ) {
+			$this->load_fault = array( 'fault' => self::FAULT_MARK_RUNNING_LOST );
 			$phase->cleanup_state();
 			return false;
 		}
@@ -647,6 +657,28 @@ final class Segurium_Scan_Run {
 	 */
 	public function fail_phase( $reason_code ) {
 		return $this->settle( self::PHASE_FAILED, (string) $reason_code );
+	}
+
+	/**
+	 * Fail a phase whose own record says it ended, then remove its state.
+	 *
+	 * @param string $reason_code Reason code of the failure.
+	 * @param bool   $cleanup     Whether the loaded phase state goes.
+	 * @return bool False when another writer moved the run first.
+	 */
+	public function fail_ended_phase( $reason_code, $cleanup ) {
+		$phase = $this->phase();
+		if ( ! $this->fail_phase( $reason_code ) ) {
+			return false;
+		}
+		if ( $cleanup && null !== $phase ) {
+			try {
+				$phase->cleanup_state();
+			} catch ( Throwable $e ) {
+				Segurium_Debug::log( sprintf( '[segurium-scan-run] %s phase state cleanup failed: %s: %s', $phase->id(), get_class( $e ), $e->getMessage() ) );
+			}
+		}
+		return true;
 	}
 
 	/**

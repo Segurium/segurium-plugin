@@ -2,6 +2,14 @@
 
 The two most recent releases are in readme.txt.
 
+= 1.7.0 - 2026-11-13 =
+* Stops plugin and theme installs w/ malware.
+* Detects & blocks malicious hidden administrator accounts.
+* Blocks administrators without 2FA, with a safety valve.
+* Recovers failed scans after engine load errors.
+* Minor UI fixes.
+* Improved translations.
+
 = 1.6.0 - 2026-11-09 =
 * Cleanups now clear page caches.
 * Reporting of login attempt failures.

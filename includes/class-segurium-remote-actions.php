@@ -4,7 +4,7 @@
  *
  * CTI addresses a site by IID and hands it a short, closed-grammar
  * instruction. Five exist: "update this component", named by type +
- * slug; "scan again", which names nothing at all; "upload this file",
+ * slug; "scan again", which names at most the phases of the run; "upload this file",
  * naming one site-relative path; "stop this scan", naming one running
  * scan by id; and "undo this cleanup", naming one malware backup by id.
  *
@@ -13,8 +13,9 @@
  * table, so signature verification protects only against a network
  * attacker. The control that carries the weight is the message grammar:
  *
- *   - An update names a component, and a rescan names nothing. Neither
- *     carries a URL, a version, a package, a path, a callback, or code.
+ *   - An update names a component, and a rescan names at most phase IDs
+ *     out of the site's own registry. Neither carries a URL, a version,
+ *     a package, a path, a callback, or code.
  *     {@see evaluate()} reads the type plus at most two more fields and
  *     ignores everything else in the array.
  *   - The plugin resolves the package itself, through core's own updater
@@ -138,6 +139,8 @@ class Segurium_Remote_Actions {
 	const REFUSE_UPLOAD_FAILED      = 'upload_failed';
 	const REFUSE_BAD_SCAN_ID        = 'bad_scan_id';
 	const REFUSE_SCAN_NOT_RUNNING   = 'scan_not_running';
+	const REFUSE_BAD_PHASES         = 'bad_phases';
+	const REFUSE_PHASES_UNAVAILABLE = 'phases_unavailable';
 
 	const REFUSE_BAD_BACKUP_ID       = 'bad_backup_id';
 	const REFUSE_BACKUP_NOT_FOUND    = 'backup_not_found';
@@ -581,7 +584,7 @@ class Segurium_Remote_Actions {
 			case self::TYPE_UPDATE_COMPONENT:
 				return self::evaluate_update_component( $action );
 			case self::TYPE_START_SCAN:
-				return self::evaluate_start_scan();
+				return self::evaluate_start_scan( $action );
 			case self::TYPE_UPLOAD_FILE:
 				return self::evaluate_upload_file( $action );
 			case self::TYPE_STOP_SCAN:
@@ -700,16 +703,24 @@ class Segurium_Remote_Actions {
 		$want   = self::setting_target( $action );
 		$before = array_intersect_key( Segurium_Scan_Run::content_switches(), $want );
 		ksort( $before );
-		$write = static function ( array $values ) {
-			foreach ( $values as $name => $value ) {
-				Segurium_Storage::setting_set( Segurium_Scan_Run::CONTENT_SWITCHES[ $name ]['option'], 'on' === $value ? 1 : 0, true );
-			}
-		};
-		$write( $want );
+		$stored = array();
+		foreach ( array_keys( $want ) as $name ) {
+			$stored[ $name ] = Segurium_Storage::setting_get( Segurium_Scan_Run::CONTENT_SWITCHES[ $name ]['option'] );
+		}
+		foreach ( $want as $name => $value ) {
+			Segurium_Storage::setting_set( Segurium_Scan_Run::CONTENT_SWITCHES[ $name ]['option'], 'on' === $value ? 1 : 0, true );
+		}
 		if ( self::switches_hold( $want ) ) {
 			return self::OK;
 		}
-		$write( $before );
+		foreach ( $stored as $name => $value ) {
+			$option = Segurium_Scan_Run::CONTENT_SWITCHES[ $name ]['option'];
+			if ( null === $value ) {
+				Segurium_Storage::setting_delete( $option );
+			} else {
+				Segurium_Storage::setting_set( $option, $value, true );
+			}
+		}
 		Segurium_Debug::log(
 			sprintf(
 				'[segurium-remote] %s: wanted %s, %s',
@@ -915,13 +926,20 @@ class Segurium_Remote_Actions {
 	}
 
 	/**
-	 * Decide whether a start_scan action may run. The message names
-	 * nothing, so there is no grammar to check beyond the shared rate cap
-	 * and the scan lock.
+	 * Decide whether a start_scan action may run.
 	 *
+	 * @param array<string, mixed> $action One entry from `actions[]`.
 	 * @return string self::OK, or the refusal code.
 	 */
-	private static function evaluate_start_scan(): string {
+	private static function evaluate_start_scan( array $action ): string {
+		$named = self::named_phases( $action );
+		if ( array() === $named ) {
+			return self::REFUSE_BAD_PHASES;
+		}
+		if ( null !== $named && array() === self::runnable_phases( $named ) ) {
+			return self::REFUSE_PHASES_UNAVAILABLE;
+		}
+
 		if ( self::executed_in_last_hour() >= self::MAX_PER_HOUR ) {
 			return self::REFUSE_RATE_CAPPED;
 		}
@@ -934,6 +952,40 @@ class Segurium_Remote_Actions {
 		}
 
 		return self::OK;
+	}
+
+	/**
+	 * The phases `args.phases` names, in registry order.
+	 *
+	 * @param array<string, mixed> $action One entry from `actions[]`.
+	 * @return string[]|null Null without a list; empty for a malformed list.
+	 */
+	private static function named_phases( array $action ): ?array {
+		if ( ! isset( $action['args'] ) || ! is_array( $action['args'] ) || array() === $action['args'] ) {
+			return null;
+		}
+
+		$raw = isset( $action['args']['phases'] ) ? $action['args']['phases'] : null;
+		if ( 1 !== count( $action['args'] ) || ! is_string( $raw ) || 1 !== preg_match( '/\A[a-z0-9_]+(?:,[a-z0-9_]+)*\z/', $raw ) ) {
+			return array();
+		}
+
+		$named = explode( ',', $raw );
+		$known = array_keys( Segurium_Scan_Run::registry( true ) );
+		if ( count( array_unique( $named ) ) !== count( $named ) || array() !== array_diff( $named, $known ) ) {
+			return array();
+		}
+		return array_values( array_intersect( $known, $named ) );
+	}
+
+	/**
+	 * The named phases the registry holds now.
+	 *
+	 * @param string[] $named Phase IDs from {@see named_phases()}.
+	 * @return string[]
+	 */
+	private static function runnable_phases( array $named ): array {
+		return array_values( array_intersect( Segurium_Scan_Run::all_phases(), $named ) );
 	}
 
 	/**
@@ -1260,7 +1312,7 @@ class Segurium_Remote_Actions {
 		}
 
 		if ( self::TYPE_START_SCAN === $type ) {
-			return self::execute_start_scan();
+			return self::execute_start_scan( $action );
 		}
 		if ( self::TYPE_UPLOAD_FILE === $type ) {
 			return self::execute_upload_file( $action );
@@ -1397,10 +1449,14 @@ class Segurium_Remote_Actions {
 	 * envelope of twenty finds the lock held and refuses inside
 	 * {@see evaluate()}.
 	 *
+	 * @param array<string, mixed> $action One entry from `actions[]`.
 	 * @return string self::OK, or the refusal code.
 	 */
-	private static function execute_start_scan(): string {
-		$result = Segurium_Scan_Runner::start( self::SCAN_TYPE );
+	private static function execute_start_scan( array $action ): string {
+		$named  = self::named_phases( $action );
+		$result = null === $named
+			? Segurium_Scan_Runner::start( self::SCAN_TYPE )
+			: Segurium_Scan_Runner::start_run( self::runnable_phases( $named ), self::SCAN_TYPE );
 		if ( ! is_wp_error( $result ) ) {
 			self::note_execution();
 			return self::OK;
@@ -2017,7 +2073,7 @@ class Segurium_Remote_Actions {
 	 *
 	 * `target` is one field whatever the action named: a slug for an
 	 * update, a site-relative path for an upload, a scan id for a stop, a
-	 * backup id for a restore.
+	 * backup id for a restore, the phases a rescan started.
 	 *
 	 * @param array<string, mixed> $action One entry from `actions[]`.
 	 * @param string               $code   Outcome code.
@@ -2030,6 +2086,10 @@ class Segurium_Remote_Actions {
 
 		$type = self::action_string( $action, 'type' );
 		switch ( $type ) {
+			case self::TYPE_START_SCAN:
+				$named  = self::named_phases( $action );
+				$target = null === $named || self::OK !== $code ? '' : implode( ',', self::runnable_phases( $named ) );
+				break;
 			case self::TYPE_UPLOAD_FILE:
 				$target = self::action_string( $action, 'path' );
 				break;

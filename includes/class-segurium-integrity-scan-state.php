@@ -47,6 +47,17 @@ class Segurium_Integrity_Scan_State {
 
 	const KV_ENDED = 'integrity:ended';
 
+	const FAULT_ACTIVE_ROW_MISSING    = 'active_row_missing';
+	const FAULT_ACTIVE_ROW_INVALID    = 'active_row_invalid';
+	const FAULT_WORKSPACE_OUTSIDE_TMP = 'workspace_outside_tmp';
+
+	/**
+	 * Fault code of the last failed load_state(), '' after a good one.
+	 *
+	 * @var string
+	 */
+	private $load_fault = '';
+
 	/**
 	 * Effective per-request byte cap. Defaults to MAX_CHUNK_BYTES; tests lower
 	 * it to exercise splitting without allocating megabytes.
@@ -569,7 +580,8 @@ class Segurium_Integrity_Scan_State {
 	 * @return bool True if state was loaded, false otherwise.
 	 */
 	public function load_state() {
-		$active_json = Segurium_Storage::table_get_var(
+		$this->load_fault = self::FAULT_ACTIVE_ROW_MISSING;
+		$active_json      = Segurium_Storage::table_get_var(
 			'runtime_kv',
 			'SELECT kv_value FROM {{table}} WHERE kv_key = %s AND (expires_at IS NULL OR expires_at > %d)',
 			array( 'integrity_scan_active', time() )
@@ -577,22 +589,55 @@ class Segurium_Integrity_Scan_State {
 		if ( ! $active_json ) {
 			return false;
 		}
-		$active = json_decode( $active_json, true );
-		if ( ! is_array( $active ) || empty( $active['workspace'] ) ) {
+		$this->load_fault = self::FAULT_ACTIVE_ROW_INVALID;
+		$active           = json_decode( $active_json, true );
+		if ( ! is_array( $active ) || empty( $active['workspace'] ) || ! is_string( $active['workspace'] ) ) {
 			return false;
 		}
 		$this->workspace = $active['workspace'];
 
 		$json = Segurium_Storage::tmp_read( $this->workspace, 'state.json' );
-		if ( ! $json ) {
+		if ( null === $json ) {
+			if ( is_dir( $this->workspace ) && ! Segurium_Storage_Fs::is_under( $this->workspace, Segurium_Storage_Fs::tmp_dir() ) ) {
+				$this->load_fault = self::FAULT_WORKSPACE_OUTSIDE_TMP;
+			} elseif ( is_file( $this->workspace . '/state.json' ) ) {
+				$this->load_fault = Segurium_State_File::FAULT_UNREADABLE;
+			} else {
+				$this->load_fault = Segurium_State_File::FAULT_MISSING;
+			}
 			return false;
 		}
-		$data = json_decode( $json, true );
-		if ( ! is_array( $data ) || empty( $data['scan_id'] ) ) {
+		$this->load_fault = Segurium_State_File::FAULT_EMPTY;
+		if ( '' === $json ) {
 			return false;
 		}
-		$this->state = array_merge( $this->state, $data );
+		$this->load_fault = Segurium_State_File::FAULT_INVALID_JSON;
+		$data             = json_decode( $json, true );
+		if ( ! is_array( $data ) ) {
+			return false;
+		}
+		$this->load_fault = Segurium_Scanner::FAULT_INVALID_PAYLOAD;
+		if ( empty( $data['scan_id'] ) ) {
+			return false;
+		}
+		$this->load_fault = '';
+		$this->state      = array_merge( $this->state, $data );
 		return true;
+	}
+
+	/**
+	 * Why the last load_state() failed, and the state file and workspace as
+	 * this process sees them.
+	 *
+	 * @return array{fault:string,state_file:array,workspace:array,tick:array}
+	 */
+	public function load_fault() {
+		return array(
+			'fault'      => $this->load_fault,
+			'state_file' => Segurium_State_File::path_facts( null === $this->workspace ? '' : $this->workspace . '/state.json' ),
+			'workspace'  => Segurium_State_File::path_facts( (string) $this->workspace ),
+			'tick'       => Segurium_Scan::process_identity(),
+		);
 	}
 
 	/**
@@ -893,12 +938,13 @@ class Segurium_Integrity_Scan_State {
 	 *                            `cleanup_workspace()` so a parallel worker
 	 *                            mid-tick can run cleanup itself via the
 	 *                            cooperative cancel handshake.
+	 * @param array  $extra       Extra `scan_aborted` payload fields.
 	 * @return void
 	 */
-	public function mark_aborted( $reason_code = Segurium_Scan_Runner::REASON_RUNTIME_ERROR, $cleanup = true ) {
+	public function mark_aborted( $reason_code = Segurium_Scan_Runner::REASON_RUNTIME_ERROR, $cleanup = true, array $extra = array() ) {
 		Segurium_Storage::cti_send_message(
 			'scan_aborted',
-			$this->terminal_message_payload( (string) $reason_code )
+			$this->terminal_message_payload( (string) $reason_code, $extra )
 		);
 		if ( $cleanup ) {
 			$this->cleanup_workspace();

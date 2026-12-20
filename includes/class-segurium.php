@@ -2095,6 +2095,16 @@ class Segurium {
 								<span id="segurium-ss-progress-label" class="segurium-progress-bar-label" aria-hidden="true"></span>
 							</div>
 						</div>
+						<?php $segurium_phase_count = Segurium_Phase_Rows::instance()->placeholder_count(); ?>
+						<ol id="segurium-phase-rows" class="segurium-phase-rows" aria-busy="true"<?php echo 0 === $segurium_phase_count ? ' hidden' : ''; ?>>
+							<?php for ( $segurium_skel_i = 0; $segurium_skel_i < $segurium_phase_count; $segurium_skel_i++ ) : ?>
+								<li class="segurium-phase-row segurium-skeleton-row" aria-hidden="true">
+									<span class="segurium-phase-name"><span class="segurium-skeleton segurium-skeleton--mid"></span></span>
+									<span class="segurium-phase-counters"><span class="segurium-skeleton segurium-skeleton--mid"></span></span>
+									<span class="segurium-phase-state"><span class="segurium-skeleton"></span></span>
+								</li>
+							<?php endfor; ?>
+						</ol>
 						<div class="segurium-ss-tabs" id="segurium-ss-tabs" role="tablist">
 							<button type="button" class="segurium-ss-tab segurium-ss-tab--malicious is-active" data-filter="malicious" role="tab" aria-selected="true">
 								<span class="segurium-ss-tab-label"><?php esc_html_e( 'Malicious', 'segurium' ); ?></span>

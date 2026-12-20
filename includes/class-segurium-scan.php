@@ -616,7 +616,7 @@ class Segurium_Scan {
 	 *
 	 * @return array{euid:int|null,sapi:string}
 	 */
-	private static function process_identity() {
+	public static function process_identity() {
 		return array(
 			'euid' => function_exists( 'posix_geteuid' ) ? (int) posix_geteuid() : null,
 			'sapi' => PHP_SAPI,

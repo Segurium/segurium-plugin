@@ -133,6 +133,21 @@ class Segurium_Phase_Rows {
 	}
 
 	/**
+	 * Placeholder rows of the page: one per phase of the newest run, 0 without a run or after a failed read.
+	 *
+	 * @return int
+	 */
+	public function placeholder_count() {
+		try {
+			$run = $this->newest_run();
+		} catch ( Throwable $e ) {
+			Segurium_Debug::log( sprintf( '[segurium-phase-rows] placeholder read threw %s: %s', get_class( $e ), $e->getMessage() ) );
+			return 0;
+		}
+		return null === $run ? 0 : count( $run['phases'] );
+	}
+
+	/**
 	 * Answer a caller that may not manage scans.
 	 *
 	 * @return void
