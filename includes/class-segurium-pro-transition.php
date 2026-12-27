@@ -62,6 +62,10 @@ final class Segurium_Pro_Transition {
 	 */
 	const CLAIM_HOLD_AFTER_FAILURE = 300;
 
+	// A bulk fix gets one refusal per file and a failed bind can take ten seconds.
+	const REFUSAL_RETRY_SPACING   = 30;
+	const TRANSIENT_REFUSAL_RETRY = 'segurium_bind_retry';
+
 	const CHANGE_CLAIMED = 'claimed';
 
 	/**
@@ -98,6 +102,13 @@ final class Segurium_Pro_Transition {
 	 * @var callable
 	 */
 	private $sdk_accessor;
+
+	/**
+	 * Whether this request is a checkout return the SDK nonce vouched for.
+	 *
+	 * @var bool
+	 */
+	private $on_checkout_return = false;
 
 	/**
 	 * Construct a transition listener.
@@ -196,12 +207,16 @@ final class Segurium_Pro_Transition {
 			return false;
 		}
 		add_action( 'admin_init', array( $this, 'capture_checkout_return' ) );
+		add_action( 'admin_init', array( $this, 'on_billing_screen' ), 11 );
+		add_action( 'admin_page_access_denied', array( $this, 'on_account_page_denied' ) );
 		add_action( 'load-toplevel_page_segurium', array( $this, 'reconcile_on_admin_load' ) );
 		return true;
 	}
 
 	/**
-	 * Keep the purchase pointer the Freemius checkout hands back.
+	 * Keep the purchase pointer the Freemius checkout hands back and claim
+	 * it: the cloud cannot tell which site a new Freemius install belongs
+	 * to until the plugin says so.
 	 *
 	 * The SDK's `process_redirect` page receives `_fs_checkout_data`, a
 	 * JSON blob whose `purchaseData.purchase` names the install, the
@@ -229,6 +244,8 @@ final class Segurium_Pro_Transition {
 			Segurium_Debug::log( '[segurium-pro-transition] checkout return ignored: code=nonce_rejected' );
 			return;
 		}
+		$this->on_checkout_return = true;
+
 		$pointer = self::pointer_from_checkout_data( sanitize_text_field( wp_unslash( $_GET['_fs_checkout_data'] ) ) );
 		if ( null === $pointer ) {
 			Segurium_Debug::log( '[segurium-pro-transition] checkout return carried no verifiable purchase pointer: code=pointer_missing' );
@@ -240,6 +257,9 @@ final class Segurium_Pro_Transition {
 		}
 		Segurium_Storage::setting_set( self::OPTION_PURCHASE_POINTER, $pointer, false );
 		Segurium_IID::clear_billing_conflict_pending();
+		if ( ! $this->cached_tier_is_pro() && ! $this->sdk_is_paying() ) {
+			$this->safe_billing_claim();
+		}
 	}
 
 	/**
@@ -328,7 +348,153 @@ final class Segurium_Pro_Transition {
 	 * @return string
 	 */
 	private function checkout_redirect_nonce_action() {
-		return ( defined( 'SEGURIUM_FS_SLUG' ) ? SEGURIUM_FS_SLUG : 'segurium' ) . '_checkout_redirect';
+		return $this->sdk_action( 'checkout_redirect' );
+	}
+
+	/**
+	 * Name of an SDK action and of the nonce that signs it.
+	 *
+	 * @param string $name Action name without the product prefix.
+	 * @return string
+	 */
+	private function sdk_action( $name ) {
+		return ( defined( 'SEGURIUM_FS_SLUG' ) ? SEGURIUM_FS_SLUG : 'segurium' ) . '_' . $name;
+	}
+
+	/**
+	 * Hook wrapper of {@see reconcile_on_billing_screen()}.
+	 */
+	public function on_billing_screen() {
+		$this->leave_for( $this->reconcile_on_billing_screen() );
+	}
+
+	/**
+	 * Hook wrapper of {@see account_page_fallback()}.
+	 */
+	public function on_account_page_denied() {
+		$this->leave_for( $this->account_page_fallback() );
+	}
+
+	/**
+	 * Redirect and stop, unless there is nowhere to go.
+	 *
+	 * @param string $target URL, or ''.
+	 */
+	private function leave_for( $target ) {
+		if ( '' !== $target && wp_safe_redirect( $target ) ) {
+			exit;
+		}
+	}
+
+	/**
+	 * Reconcile on the pricing page, and on the account page request in
+	 * which the SDK registers a checkout's install: it does so while it
+	 * builds the admin menu and fires no `after_license_change`. Other
+	 * account requests carry SDK actions that change the licence after
+	 * `admin_init`, and the checkout return precedes the SDK's licence
+	 * read, so a sync there would send the licence being replaced.
+	 *
+	 * @return string Where to send the browser, or '' to stay.
+	 */
+	public function reconcile_on_billing_screen() {
+		global $plugin_page;
+		if ( $this->on_checkout_return || ! is_string( $plugin_page ) || ! current_user_can( 'manage_options' ) ) {
+			return '';
+		}
+		if ( Segurium_Entitlements::PRICING_PAGE_SLUG === $plugin_page ) {
+			$this->reconcile_on_admin_load();
+			return '';
+		}
+		if ( Segurium_License_Menu::ACCOUNT_SLUG !== $plugin_page || ! $this->is_checkout_install_step() ) {
+			return '';
+		}
+		$this->reconcile_on_admin_load();
+		return $this->cached_tier_is_pro() ? $this->main_page_url() : '';
+	}
+
+	/**
+	 * Where a refused account page sends an administrator. The SDK holds
+	 * no account page until it registers, and the plugin's own stands in
+	 * only while the site reads Free, so a site the claim bound has none.
+	 *
+	 * @return string Main page URL, or '' to let core refuse.
+	 */
+	public function account_page_fallback() {
+		global $plugin_page;
+		if ( Segurium_License_Menu::ACCOUNT_SLUG !== $plugin_page || ! current_user_can( 'manage_options' ) || ! $this->cached_tier_is_pro() ) {
+			return '';
+		}
+		return $this->main_page_url();
+	}
+
+	/**
+	 * URL of the main Segurium page, whose Status card shows the plan.
+	 *
+	 * @return string
+	 */
+	private function main_page_url() {
+		return self_admin_url( 'admin.php?page=' . Segurium_License_Menu::PARENT_SLUG );
+	}
+
+	/**
+	 * Whether this request is the SDK registering a checkout's install.
+	 *
+	 * @return bool
+	 */
+	private function is_checkout_install_step() {
+		if ( ! isset( $_GET['fs_action'], $_GET['_wpnonce'] ) || ! is_string( $_GET['fs_action'] ) || ! is_string( $_GET['_wpnonce'] ) ) {
+			return false;
+		}
+		$action = $this->sdk_action( 'activate_new' );
+		if ( ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ), $action ) ) {
+			return false;
+		}
+		return strtolower( sanitize_text_field( wp_unslash( $_GET['fs_action'] ) ) ) === $action;
+	}
+
+	/**
+	 * Bind a purchase the cloud has not confirmed, when it refuses a
+	 * cleanup. Reads the pointer and the state before the SDK: a Free site
+	 * at its limit comes here on every refusal and has neither.
+	 *
+	 * @return bool True when the cloud bound the site to its purchase.
+	 */
+	public function bind_unconfirmed_purchase() {
+		$pointer = $this->load_purchase_pointer();
+		$state   = $this->load_state();
+		if ( null === $pointer && empty( $state['is_pro'] ) ) {
+			return false;
+		}
+		if ( Segurium_IID::billing_conflict_retry_held() || false !== get_transient( self::TRANSIENT_REFUSAL_RETRY ) ) {
+			return false;
+		}
+		set_transient( self::TRANSIENT_REFUSAL_RETRY, 1, self::REFUSAL_RETRY_SPACING );
+		if ( $this->sdk_is_paying() ) {
+			return $this->safe_billing_sync();
+		}
+		return null !== $pointer && $this->safe_billing_claim( true );
+	}
+
+	/**
+	 * Whether the cached cloud envelope reads Pro.
+	 *
+	 * @return bool
+	 */
+	private function cached_tier_is_pro() {
+		return class_exists( 'Segurium_Quota' ) && Segurium_Quota::PLAN_TIER_PRO === Segurium_Quota::plan_tier();
+	}
+
+	/**
+	 * `is_pro_from_sdk()`, with an SDK fault read as not paying.
+	 *
+	 * @return bool
+	 */
+	private function sdk_is_paying() {
+		try {
+			return $this->is_pro_from_sdk();
+		} catch ( Throwable $e ) {
+			return false;
+		}
 	}
 
 	/**
@@ -347,9 +513,7 @@ final class Segurium_Pro_Transition {
 	 * and is the discriminator for "did the user actually pay?".
 	 */
 	public function reconcile_on_admin_load() {
-		if ( class_exists( 'Segurium_Quota' )
-			&& Segurium_Quota::PLAN_TIER_PRO === Segurium_Quota::plan_tier()
-		) {
+		if ( $this->cached_tier_is_pro() ) {
 			return;
 		}
 
@@ -357,39 +521,34 @@ final class Segurium_Pro_Transition {
 			return;
 		}
 
-		try {
-			$paying = $this->is_pro_from_sdk();
-		} catch ( Throwable $e ) {
-			$paying = false;
-		}
-		if ( $paying ) {
+		if ( $this->sdk_is_paying() ) {
 			$this->safe_billing_sync();
 			return;
 		}
 
-		$this->safe_billing_claim();
+		if ( $this->sdk_pending_activation() ) {
+			$this->safe_billing_claim();
+		}
 	}
 
 	/**
 	 * Bind a purchase the SDK cannot prove, through `POST /v1/billing/claim`.
 	 *
-	 * Runs only when the SDK is not paying: a paying SDK holds the install
-	 * secret, and sync with that secret is the stronger proof. The
+	 * Callers run it only when the SDK is not paying: a paying SDK holds the
+	 * install secret, and sync with that secret is the stronger proof. The
 	 * transition state stays untouched on purpose, so the SDK's own
 	 * `after_license_change` after the email click still runs that sync
 	 * once and CTI ends up holding the secret-backed binding.
 	 *
+	 * @param bool $ignore_hold Claim even while a failed attempt holds the pointer.
 	 * @return bool True when the envelope was cached.
 	 */
-	private function safe_billing_claim() {
-		if ( ! $this->sdk_pending_activation() ) {
-			return false;
-		}
+	private function safe_billing_claim( $ignore_hold = false ) {
 		$pointer = $this->load_purchase_pointer();
 		if ( null === $pointer ) {
 			return false;
 		}
-		if ( (int) $pointer['hold_until'] > time() ) {
+		if ( ! $ignore_hold && (int) $pointer['hold_until'] > time() ) {
 			return false;
 		}
 		try {
@@ -406,7 +565,7 @@ final class Segurium_Pro_Transition {
 				$pointer['external_id']
 			);
 			if ( ! is_array( $resp ) ) {
-				$this->handle_claim_refusal( $resp );
+				$this->handle_claim_refusal( $resp, (int) $pointer['captured_at'] );
 				return false;
 			}
 			if ( ! $this->cache_billing_envelope( $resp, 'billing_claim' ) ) {
@@ -458,9 +617,10 @@ final class Segurium_Pro_Transition {
 	/**
 	 * Sort a refused `billing_claim()` into drop, conflict, or hold.
 	 *
-	 * @param WP_Error $resp `billing_claim()` refusal.
+	 * @param WP_Error $resp        `billing_claim()` refusal.
+	 * @param int      $captured_at When the checkout return left the pointer.
 	 */
-	private function handle_claim_refusal( WP_Error $resp ) {
+	private function handle_claim_refusal( WP_Error $resp, $captured_at ) {
 		$scope = $this->binding_conflict_scope( $resp );
 		if ( null !== $scope ) {
 			$this->handle_binding_conflict( $scope, 'billing_claim' );
@@ -469,7 +629,10 @@ final class Segurium_Pro_Transition {
 		$data   = $resp->get_error_data();
 		$status = is_array( $data ) && isset( $data['status'] ) ? (int) $data['status'] : 0;
 		$reason = $resp->get_error_code() . ' ' . $resp->get_error_message();
-		if ( in_array( $status, array( 400, 403 ), true ) ) {
+		// The claim on the return is the first read of objects Freemius has
+		// just created, and a 403 there may only mean they are not linked yet.
+		$settled = time() - $captured_at >= self::CLAIM_HOLD_AFTER_FAILURE;
+		if ( 400 === $status || ( 403 === $status && $settled ) ) {
 			$this->drop_purchase_pointer();
 			Segurium_Debug::log( sprintf( '[segurium-pro-transition] billing_claim refused: code=claim_refused status=%d — %s; pointer dropped', $status, $reason ) );
 			return;

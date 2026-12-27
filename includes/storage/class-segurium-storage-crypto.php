@@ -14,7 +14,8 @@
  *   bytes N-16..N  : GCM tag (16 bytes)
  *
  * The fixed key hides file payloads from on-host scanners, not from readers
- * of the code; a bucket of site data takes {@see site_key()}.
+ * of the code; a bucket of site data takes the key of the install from
+ * {@see Segurium_Storage_Key}.
  *
  * @package Segurium
  */
@@ -40,7 +41,7 @@ class Segurium_Storage_Crypto {
 	const HEADER_LEN = 17;
 
 	/**
-	 * Input of the fixed key (sha256) and of the site key (HMAC under the auth salt).
+	 * Input of the fixed key (sha256), of the install key and of the salt key (both HMAC).
 	 */
 	const KEY_MATERIAL = 'segurium-storage-backup-v1';
 
@@ -149,7 +150,8 @@ class Segurium_Storage_Crypto {
 	}
 
 	/**
-	 * The 32-byte key of this install, keyed by its auth salt.
+	 * The 32-byte key under the auth salt. Reads the envelopes written
+	 * before the install key existed; nothing is written under this key.
 	 *
 	 * @return string|null Null before WordPress loads its salts.
 	 */

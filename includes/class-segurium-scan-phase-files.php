@@ -187,6 +187,17 @@ final class Segurium_Scan_Phase_Files implements Segurium_Scan_Phase {
 	}
 
 	/**
+	 * Uploads waiting for a verdict. While the scan uploads, this count is the only one that moves.
+	 *
+	 * @return array<string,int>
+	 */
+	public function progress_signals() {
+		return class_exists( 'Segurium_Async_Scan_Submitter' )
+			? array( 'uploads_pending' => Segurium_Async_Scan_Submitter::count_pending( $this->run_id ) )
+			: array();
+	}
+
+	/**
 	 * End of the file scan as the history row states it.
 	 *
 	 * @return array{status:string,error_code:string}|null

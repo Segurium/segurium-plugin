@@ -39,6 +39,7 @@ final class Segurium_Content_Items {
 
 	const WHY_ON_PREMISE  = 'on_premise';
 	const WHY_TOO_LARGE   = 'too_large';
+	const WHY_LOW_MEMORY  = 'low_memory';
 	const WHY_OVER_CAP    = 'over_cap';
 	const WHY_ELSEWHERE   = 'elsewhere';
 	const WHY_BODY_LOST   = 'body_lost';
@@ -91,8 +92,9 @@ final class Segurium_Content_Items {
 
 	/**
 	 * Returns the items: a list or a generator of `{locator, body}`, or of
-	 * `{locator, sha256, size}` for an item over the body limit. Takes the
-	 * cap and yields null for each item past the cap.
+	 * `{locator, sha256, size}` for an item over the body limit or for any
+	 * item when {@see $fetch} reads the bodies. Takes the cap and yields null
+	 * for each item past the cap.
 	 *
 	 * @var callable
 	 */
@@ -111,6 +113,14 @@ final class Segurium_Content_Items {
 	 * @var int
 	 */
 	private $max_body;
+
+	/**
+	 * Reads the bodies of hash-only items at upload: takes SHA-256 values,
+	 * returns the bytes or a WP_Error by SHA-256. Null when the reader gives bodies.
+	 *
+	 * @var callable|null
+	 */
+	private $fetch;
 
 	/**
 	 * Pipeline state, null when none is loaded.
@@ -136,18 +146,20 @@ final class Segurium_Content_Items {
 	/**
 	 * Constructor.
 	 *
-	 * @param string   $run_id Run ID.
-	 * @param string   $kind   Content kind.
-	 * @param callable $reader Item reader.
-	 * @param int      $cap      Most distinct items of one run.
-	 * @param int      $max_body Largest body to upload, up to the limit of the cloud.
+	 * @param string        $run_id Run ID.
+	 * @param string        $kind   Content kind.
+	 * @param callable      $reader Item reader.
+	 * @param int           $cap      Most distinct items of one run.
+	 * @param int           $max_body Largest body to upload, up to the file size limit.
+	 * @param callable|null $fetch    Body reader of hash-only items, see {@see $fetch}.
 	 */
-	public function __construct( $run_id, $kind, callable $reader, $cap, $max_body = self::MAX_BODY_BYTES ) {
+	public function __construct( $run_id, $kind, callable $reader, $cap, $max_body = self::MAX_BODY_BYTES, $fetch = null ) {
 		$this->run_id   = (string) $run_id;
 		$this->kind     = (string) $kind;
 		$this->reader   = $reader;
 		$this->cap      = max( 1, (int) $cap );
-		$this->max_body = min( self::MAX_BODY_BYTES, max( 1, (int) $max_body ) );
+		$this->max_body = min( Segurium_Scanner::MAX_FILE_SIZE, max( 1, (int) $max_body ) );
+		$this->fetch    = is_callable( $fetch ) ? $fetch : null;
 	}
 
 	/**
@@ -389,7 +401,7 @@ final class Segurium_Content_Items {
 		$this->state['found']     = 0;
 		$this->state['over_cap']  = 0;
 		$this->state['elsewhere'] = 0;
-		$keep                     = ! Segurium_Storage::on_premise_mode();
+		$keep                     = null === $this->fetch && ! Segurium_Storage::on_premise_mode();
 		$fault                    = 'the reader returned no list';
 		if ( $keep ) {
 			$this->open_workspace();
@@ -432,7 +444,7 @@ final class Segurium_Content_Items {
 	/**
 	 * Put one read item on the list.
 	 *
-	 * @param mixed $item `{locator, body}`, `{locator, sha256, size}` over the body limit, null for an item past the cap,
+	 * @param mixed $item `{locator, body}`, `{locator, sha256, size}` over the body limit or for the fetcher, null for an item past the cap,
 	 *                    or `{elsewhere: true}` for an item the reader counts and cannot read.
 	 *                    An optional `ref` names the target of the item for {@see verdicts()}.
 	 * @param bool  $keep Whether to store the body for the upload.
@@ -446,7 +458,8 @@ final class Segurium_Content_Items {
 		}
 		$body  = is_array( $item ) && isset( $item['body'] ) && is_string( $item['body'] ) ? $item['body'] : '';
 		$given = '' === $body && is_array( $item ) && isset( $item['sha256'], $item['size'] )
-			&& preg_match( '/^[0-9a-f]{64}$/', (string) $item['sha256'] ) && (int) $item['size'] > $this->max_body;
+			&& preg_match( '/^[0-9a-f]{64}$/', (string) $item['sha256'] ) && (int) $item['size'] > 0
+			&& ( (int) $item['size'] > $this->max_body || null !== $this->fetch );
 		if ( null !== $item && '' === $body && ! $given ) {
 			return;
 		}
@@ -474,7 +487,9 @@ final class Segurium_Content_Items {
 		if ( isset( $item['ref'] ) && is_string( $item['ref'] ) && preg_match( '/^[0-9a-f]{32,64}$/', $item['ref'] ) ) {
 			$this->state['items'][ $sha ]['r'] = $item['ref'];
 		}
-		if ( $keep && $size <= $this->max_body && ! Segurium_Storage::tmp_write( $this->state['workspace'], $sha, $body ) ) {
+		if ( $given && $size <= $this->max_body ) {
+			$this->state['items'][ $sha ]['f'] = 1;
+		} elseif ( $keep && $size <= $this->max_body && ! Segurium_Storage::tmp_write( $this->state['workspace'], $sha, $body ) ) {
 			$this->state['items'][ $sha ]['u'] = 1;
 		}
 	}
@@ -550,8 +565,9 @@ final class Segurium_Content_Items {
 		if ( 0 === $ready || Segurium_Async_Scan_Pause::is_paused( Segurium_Async_Scan_Pause::ENDPOINT_SUBMIT ) ) {
 			return $this->has( self::ITEM_SENT ) ? $this->results() : $this->idle();
 		}
-		$files = array();
-		$bytes = 0;
+		$files   = array();
+		$fetched = array();
+		$bytes   = 0;
 		foreach ( $this->state['items'] as $sha => $item ) {
 			if ( self::ITEM_UNKNOWN !== $item['s'] || ! empty( $item['u'] ) ) {
 				continue;
@@ -560,24 +576,37 @@ final class Segurium_Content_Items {
 				$this->settle( $sha, self::ITEM_SKIPPED, self::WHY_TOO_LARGE );
 				continue;
 			}
-			$body = Segurium_Storage::tmp_read( $this->state['workspace'], (string) $sha );
-			if ( null === $body || hash( 'sha256', $body ) !== (string) $sha ) {
-				$this->settle( $sha, self::ITEM_FAILED, self::WHY_BODY_LOST );
-				continue;
-			}
-			if ( ! empty( $files ) && $bytes + $item['n'] > self::UPLOAD_BATCH_BYTES ) {
+			$taken = count( $files ) + count( $fetched );
+			if ( $taken > 0 && $bytes + $item['n'] > self::UPLOAD_BATCH_BYTES ) {
 				break;
 			}
-			$bytes  += $item['n'];
-			$files[] = array(
-				'sha256' => (string) $sha,
-				'path'   => $item['p'],
-				'body'   => $body,
-			);
-			if ( count( $files ) >= self::UPLOAD_BATCH ) {
+			if ( ! Segurium_Async_Scan_Submitter::memory_allows( $bytes, $item['n'] ) ) {
+				if ( $taken > 0 ) {
+					break;
+				}
+				$this->settle( $sha, self::ITEM_SKIPPED, self::WHY_LOW_MEMORY );
+				continue;
+			}
+			if ( ! empty( $item['f'] ) ) {
+				$fetched[ (string) $sha ] = $item;
+			} else {
+				$body = Segurium_Storage::tmp_read( $this->state['workspace'], (string) $sha );
+				if ( null === $body || hash( 'sha256', $body ) !== (string) $sha ) {
+					$this->settle( $sha, self::ITEM_FAILED, self::WHY_BODY_LOST );
+					continue;
+				}
+				$files[] = array(
+					'sha256' => (string) $sha,
+					'path'   => $item['p'],
+					'body'   => $body,
+				);
+			}
+			$bytes += $item['n'];
+			if ( $taken + 1 >= self::UPLOAD_BATCH ) {
 				break;
 			}
 		}
+		$files = array_merge( $files, $this->fetched( $fetched ) );
 		if ( empty( $files ) ) {
 			return $this->advance();
 		}
@@ -621,6 +650,41 @@ final class Segurium_Content_Items {
 		}
 		unset( $this->state['faults'][ self::FAIL_RESULTS ] );
 		return $this->progressed( self::FAIL_UPLOAD );
+	}
+
+	/**
+	 * Upload records of hash-only items, read through the fetcher. An item
+	 * whose bytes the fetcher cannot give ends here with its reason.
+	 *
+	 * @param array<string,array> $items Items by SHA-256.
+	 * @return array<int,array{sha256:string,path:string,body:string}>
+	 */
+	private function fetched( array $items ) {
+		if ( array() === $items ) {
+			return array();
+		}
+		$bodies = call_user_func( $this->fetch, array_map( 'strval', array_keys( $items ) ) );
+		$files  = array();
+		foreach ( $items as $sha => $item ) {
+			$sha  = (string) $sha;
+			$body = is_array( $bodies ) && isset( $bodies[ $sha ] ) ? $bodies[ $sha ] : null;
+			if ( is_string( $body ) && hash( 'sha256', $body ) === $sha ) {
+				$files[] = array(
+					'sha256' => $sha,
+					'path'   => $item['p'],
+					'body'   => $body,
+				);
+				continue;
+			}
+			$code = is_wp_error( $body ) ? $body->get_error_code() : ( is_string( $body ) ? 'hash_mismatch' : 'not_found' );
+			Segurium_Debug::log( sprintf( '[segurium-content-items] fetch kind=%s sha256=%s: %s', $this->kind, $sha, $code ) );
+			if ( 'field_too_large' === $code ) {
+				$this->settle( $sha, self::ITEM_SKIPPED, self::WHY_LOW_MEMORY );
+			} else {
+				$this->settle( $sha, self::ITEM_FAILED, self::WHY_BODY_LOST );
+			}
+		}
+		return $files;
 	}
 
 	/**

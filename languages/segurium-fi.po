@@ -624,6 +624,10 @@ msgstr "Ei enää tarpeen"
 msgid "Found better alternative"
 msgstr "Löysin paremman vaihtoehdon"
 
+#: includes/class-segurium-deactivation-reason.php:401
+msgid "Too expensive"
+msgstr "Liian kallis"
+
 #: includes/class-segurium-deactivation-reason.php:399
 msgid "Temporary deactivation"
 msgstr "Väliaikainen käytöstä poisto"
@@ -2917,6 +2921,10 @@ msgstr "Salli vain tietyt maat"
 msgid "EU"
 msgstr "EU"
 
+#: includes/class-segurium.php:2299
+msgid "United States"
+msgstr "Yhdysvallat"
+
 #: includes/class-segurium.php:2322
 msgid "Americas"
 msgstr "Amerikat"
@@ -2940,6 +2948,10 @@ msgstr "Korkea riski"
 #: includes/class-segurium.php:2333
 msgid "Search countries…"
 msgstr "Hae maita…"
+
+#: includes/class-segurium.php:2315
+msgid "Blocking the United States will most likely block the Google and Bing search crawlers. Your site may drop out of search results. US uptime monitors and payment services may stop working too."
+msgstr "Yhdysvaltojen estäminen estää hyvin todennäköisesti myös Googlen ja Bingin hakurobotit. Sivustosi voi pudota pois hakutuloksista. Myös yhdysvaltalaiset käytettävyyden valvontapalvelut ja maksupalvelut voivat lakata toimimasta."
 
 #: includes/class-segurium.php:2339
 msgid "Block Action"
@@ -4930,3 +4942,6 @@ msgstr "Ohitettu"
 
 msgid "Cancelled"
 msgstr "Peruttu"
+
+msgid "plus VAT where it applies"
+msgstr "lisäksi alv, jos sitä sovelletaan"

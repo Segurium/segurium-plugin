@@ -40,8 +40,8 @@
  * synchronous hop to Cloud Threat Inspection there would multiply one
  * dashboard refresh into 35 round trips. `scan_start` is the exception and
  * has to be: starting a scan announces itself, and the scan it starts
- * verdicts every file. That call is non-blocking, so the cost here is a
- * TCP connect rather than a round trip.
+ * verdicts every file. That call costs one round trip, or one connect
+ * timeout while the cloud is unreachable.
  *
  * "Read-only" means the site's security state is not changed. Two things
  * are still written on a read: the fleet marker records that
@@ -317,7 +317,7 @@ final class Segurium_MainWP_Bridge {
 				'last_scan_at'      => null === $terminal ? 0 : (int) $terminal['completed_at'],
 				'scan_state'        => self::malware_scan_state( $terminal, $malware ),
 				// A held lock reports `running` for up to LOCK_MAX_AGE
-				// (6 h) after the worker dies — deliberately, so the
+				// after the worker dies — deliberately, so the
 				// site's own UI can show a stall rather than a false
 				// idle. The dashboard needs the same distinction, or it
 				// shows a clean "scanning" all afternoon.
@@ -633,7 +633,7 @@ final class Segurium_MainWP_Bridge {
 		}
 
 		// A held lock whose worker is dead still answers `is_running()` for
-		// six hours by design. Saying `scan_already_running` there tells an
+		// up to LOCK_MAX_AGE by design. Saying `scan_already_running` there tells an
 		// agency to wait for something that is never going to finish, so
 		// the stalled case gets its own code and the fleet screen can say
 		// to open the site.

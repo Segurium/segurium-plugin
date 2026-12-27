@@ -618,6 +618,10 @@ msgstr "Δεν χρειάζεται πλέον"
 msgid "Found better alternative"
 msgstr "Βρέθηκε καλύτερη εναλλακτική"
 
+#: includes/class-segurium-deactivation-reason.php:401
+msgid "Too expensive"
+msgstr "Υπερβολικά ακριβό"
+
 #: includes/class-segurium-deactivation-reason.php:399
 msgid "Temporary deactivation"
 msgstr "Προσωρινή απενεργοποίηση"
@@ -2960,6 +2964,10 @@ msgstr "Να επιτρέπονται μόνο συγκεκριμένες χώρ
 msgid "EU"
 msgstr "ΕΕ"
 
+#: includes/class-segurium.php:2299
+msgid "United States"
+msgstr "Ηνωμένες Πολιτείες"
+
 #: includes/class-segurium.php:2322
 msgid "Americas"
 msgstr "Αμερική"
@@ -2983,6 +2991,10 @@ msgstr "Υψηλού κινδύνου"
 #: includes/class-segurium.php:2333
 msgid "Search countries…"
 msgstr "Αναζήτηση χωρών…"
+
+#: includes/class-segurium.php:2315
+msgid "Blocking the United States will most likely block the Google and Bing search crawlers. Your site may drop out of search results. US uptime monitors and payment services may stop working too."
+msgstr "Το μπλοκάρισμα των Ηνωμένων Πολιτειών πιθανότατα θα μπλοκάρει και τα προγράμματα ανίχνευσης αναζήτησης των Google και Bing. Ο ιστότοπός σας μπορεί να εξαφανιστεί από τα αποτελέσματα αναζήτησης. Οι αμερικανικές υπηρεσίες παρακολούθησης διαθεσιμότητας και οι υπηρεσίες πληρωμών μπορεί επίσης να σταματήσουν να λειτουργούν."
 
 #: includes/class-segurium.php:2339
 msgid "Block Action"
@@ -5030,3 +5042,6 @@ msgstr "Παραλείφθηκε"
 
 msgid "Cancelled"
 msgstr "Ακυρώθηκε"
+
+msgid "plus VAT where it applies"
+msgstr "πλέον ΦΠΑ, όπου ισχύει"

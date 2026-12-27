@@ -2747,6 +2747,10 @@ msgstr "Chỉ cho phép các quốc gia cụ thể"
 msgid "EU"
 msgstr "EU"
 
+#: includes/class-segurium.php:2299
+msgid "United States"
+msgstr "Hoa Kỳ"
+
 #: includes/class-segurium.php:2099
 msgid "Americas"
 msgstr "Châu Mỹ"
@@ -2770,6 +2774,10 @@ msgstr "Rủi ro cao"
 #: includes/class-segurium.php:2110
 msgid "Search countries…"
 msgstr "Tìm kiếm quốc gia…"
+
+#: includes/class-segurium.php:2315
+msgid "Blocking the United States will most likely block the Google and Bing search crawlers. Your site may drop out of search results. US uptime monitors and payment services may stop working too."
+msgstr "Chặn Hoa Kỳ rất có thể sẽ chặn luôn các trình thu thập dữ liệu tìm kiếm của Google và Bing. Trang web của bạn có thể biến mất khỏi kết quả tìm kiếm. Các dịch vụ giám sát thời gian hoạt động và dịch vụ thanh toán tại Hoa Kỳ cũng có thể ngừng hoạt động."
 
 #: includes/class-segurium.php:2116
 msgid "Block Action"
@@ -4599,6 +4607,9 @@ msgstr "Không còn cần dùng"
 msgid "Found better alternative"
 msgstr "Đã tìm được lựa chọn thay thế tốt hơn"
 
+msgid "Too expensive"
+msgstr "Quá đắt"
+
 msgid "Temporary deactivation"
 msgstr "Tắt tạm thời"
 
@@ -4858,3 +4869,6 @@ msgstr "Đã bỏ qua"
 
 msgid "Cancelled"
 msgstr "Đã huỷ"
+
+msgid "plus VAT where it applies"
+msgstr "cộng thêm thuế VAT nếu áp dụng"

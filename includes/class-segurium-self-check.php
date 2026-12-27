@@ -469,9 +469,9 @@ class Segurium_Self_Check {
 	}
 
 	/**
-	 * Send the latest result to CTI as a `self_check` message. Best-effort
-	 * fire-and-forget: `Segurium_CTI_Client::send_message` is non-blocking
-	 * and already gates on consent + IID inside the client. We additionally
+	 * Send the latest result to CTI as a `self_check` message.
+	 * `Segurium_CTI_Client::send_message` gates on consent inside the client
+	 * and keeps a message CTI did not take in the outbox. We additionally
 	 * skip when the consent setting is off so this method short-circuits
 	 * without instantiating the client (saves the autoloader cost on
 	 * pre-consent admin loads).

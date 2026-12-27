@@ -211,8 +211,8 @@ final class Segurium_Db_Script_Finding implements Segurium_Content_Finding_Kind 
 	 */
 	public function apply( array $finding, $snapshot, $cleaned ) {
 		$cleaned = (string) $cleaned;
-		if ( strlen( $cleaned ) > Segurium_Db_Script_Walk::MAX_SCRIPT_BYTES ) {
-			return new WP_Error( 'cleaned_too_large', 'the cleaned script is over 256 KiB' );
+		if ( strlen( $cleaned ) > self::MAX_BACKUP_BYTES ) {
+			return new WP_Error( 'cleaned_too_large', 'the cleaned script is over the backup bound' );
 		}
 		if ( 1 !== preg_match( '//u', $cleaned ) ) {
 			return new WP_Error( 'cleaned_bad_encoding', 'the cleaned script is no UTF-8 text' );
@@ -222,7 +222,7 @@ final class Segurium_Db_Script_Finding implements Segurium_Content_Finding_Kind 
 			return $plan;
 		}
 		foreach ( $plan as $index => $entry ) {
-			$new = Segurium_Script_Extractor::rewrite( $entry['value'], $entry['decode'], (string) $finding['sha256'], $cleaned, self::KIND_SRC === $this->kind );
+			$new = Segurium_Script_Extractor::rewrite( $entry['value'], $entry['forms'], (string) $finding['sha256'], $cleaned, self::KIND_SRC === $this->kind );
 			if ( is_wp_error( $new ) ) {
 				return $new;
 			}
@@ -366,7 +366,7 @@ final class Segurium_Db_Script_Finding implements Segurium_Content_Finding_Kind 
 	 * @param mixed $option Option name, '' elsewhere.
 	 * @return array|null
 	 */
-	private static function place( $table, $key, $column, $option ) {
+	public static function place( $table, $key, $column, $option ) {
 		$table = (string) $table;
 		if ( ! isset( Segurium_Db_Script_Walk::TABLES[ $table ] ) || ! in_array( (string) $column, Segurium_Db_Script_Walk::TABLES[ $table ]['fields'], true ) || (int) $key <= 0 ) {
 			return null;
@@ -376,7 +376,7 @@ final class Segurium_Db_Script_Finding implements Segurium_Content_Finding_Kind 
 			'key'    => (int) $key,
 			'column' => (string) $column,
 			'option' => (string) $option,
-			'decode' => (bool) Segurium_Db_Script_Walk::TABLES[ $table ]['decode'],
+			'forms'  => Segurium_Db_Script_Walk::TABLES[ $table ]['forms'],
 			'name'   => Segurium_Db_Script_Walk::table( $table ),
 			'pk'     => Segurium_Db_Script_Walk::TABLES[ $table ]['key'],
 		);
@@ -428,22 +428,24 @@ final class Segurium_Db_Script_Finding implements Segurium_Content_Finding_Kind 
 	 * @return bool
 	 */
 	private function holds( $value, array $place, $sha256 ) {
-		return isset( Segurium_Script_Extractor::field( $value, $place['decode'] )[ self::KIND_SRC === $this->kind ? 'sources' : 'scripts' ][ (string) $sha256 ] );
+		return isset( Segurium_Script_Extractor::field( $value, $place['forms'] )[ self::KIND_SRC === $this->kind ? 'sources' : 'scripts' ][ (string) $sha256 ] );
 	}
 
 	/**
 	 * Read one field as the database holds it now.
 	 *
 	 * @param array $place Place.
+	 * @param int   $floor Bytes the read takes whatever the free memory, such as the bytes a write just put there.
 	 * @return array{value:string,object:string}|null|WP_Error Null when the row or the option is gone.
 	 */
-	private static function read( array $place ) {
+	public static function read( array $place, $floor = 0 ) {
 		global $wpdb;
 		$column = $place['column'];
+		$cap    = max( Segurium_Db_Script_Walk::field_cap(), (int) $floor );
 		if ( isset( self::OBJECT_COLUMNS[ $place['table'] ] ) ) {
-			$row = $wpdb->get_row( $wpdb->prepare( 'SELECT LENGTH(%i) AS n, IF(LENGTH(%i) > %d, NULL, %i) AS v, %i AS o FROM %i WHERE %i = %d', $column, $column, Segurium_Db_Script_Walk::MAX_FIELD_BYTES, $column, self::OBJECT_COLUMNS[ $place['table'] ], $place['name'], $place['pk'], $place['key'] ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- the field as stored, past every cache.
+			$row = $wpdb->get_row( $wpdb->prepare( 'SELECT LENGTH(%i) AS n, IF(LENGTH(%i) > %d, NULL, %i) AS v, %i AS o FROM %i WHERE %i = %d', $column, $column, $cap, $column, self::OBJECT_COLUMNS[ $place['table'] ], $place['name'], $place['pk'], $place['key'] ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- the field as stored, past every cache.
 		} else {
-			$row = $wpdb->get_row( $wpdb->prepare( 'SELECT LENGTH(%i) AS n, IF(LENGTH(%i) > %d, NULL, %i) AS v FROM %i WHERE %i = %d', $column, $column, Segurium_Db_Script_Walk::MAX_FIELD_BYTES, $column, $place['name'], $place['pk'], $place['key'] ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- the field as stored, past every cache.
+			$row = $wpdb->get_row( $wpdb->prepare( 'SELECT LENGTH(%i) AS n, IF(LENGTH(%i) > %d, NULL, %i) AS v FROM %i WHERE %i = %d', $column, $column, $cap, $column, $place['name'], $place['pk'], $place['key'] ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- the field as stored, past every cache.
 		}
 		if ( '' !== $wpdb->last_error ) {
 			return new WP_Error( 'place_read_failed', 'a field could not be read' );
@@ -452,7 +454,7 @@ final class Segurium_Db_Script_Finding implements Segurium_Content_Finding_Kind 
 			return null;
 		}
 		if ( null === $row['v'] ) {
-			return new WP_Error( 'field_too_large', 'a field is over 4 MiB' );
+			return new WP_Error( 'field_too_large', 'a field is over the size limit of this request' );
 		}
 		return array(
 			'value'  => (string) $row['v'],
@@ -483,7 +485,7 @@ final class Segurium_Db_Script_Finding implements Segurium_Content_Finding_Kind 
 		if ( 1 !== (int) $done ) {
 			return 'place_changed';
 		}
-		$field = self::read( $place );
+		$field = self::read( $place, strlen( $to ) );
 		$now   = is_array( $field ) ? $field['value'] : null;
 		self::flush( $place, is_array( $field ) ? $field['object'] : '' );
 		return $now === $to ? '' : 'place_write_altered';
@@ -502,7 +504,7 @@ final class Segurium_Db_Script_Finding implements Segurium_Content_Finding_Kind 
 			if ( '' === self::swap( $entry, $entry['new'], $entry['value'], $now ) ) {
 				continue;
 			}
-			$field = self::read( $entry );
+			$field = self::read( $entry, strlen( $entry['new'] ) );
 			if ( is_wp_error( $field ) || ( is_array( $field ) && $field['value'] === $entry['new'] ) ) {
 				$clean = false;
 			}

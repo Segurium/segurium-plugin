@@ -26,6 +26,7 @@ class Segurium_Storage_GC {
 	 * Wire the cron action. Called once at load time.
 	 */
 	public static function boot(): void {
+		add_action( self::HOOK, array( 'Segurium_Storage', 'report_schema_failures' ), 5 );
 		add_action( self::HOOK, array( __CLASS__, 'run' ) );
 	}
 
@@ -67,6 +68,7 @@ class Segurium_Storage_GC {
 		$pending_max_age = (int) apply_filters( 'segurium_async_pending_max_age', 2 * DAY_IN_SECONDS );
 		$pending_pruned  = Segurium_Storage::table_prune_older_than( 'async_pending', time() - $pending_max_age, 'created_at' );
 		$kv_pruned       = self::prune_runtime_kv();
+		$key_code        = Segurium_Storage_Key::settle();
 
 		try {
 			Segurium_Storage::table_insert(
@@ -83,6 +85,8 @@ class Segurium_Storage_GC {
 							'pending_pruned'  => $pending_pruned,
 							'kv_pruned'       => $kv_pruned,
 							'tmp_max_age'     => $max_age,
+							'key_source'      => Segurium_Storage_Key::source(),
+							'key_code'        => $key_code,
 						)
 					),
 					'created_at' => time(),

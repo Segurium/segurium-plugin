@@ -195,19 +195,19 @@ final class Segurium_Paywall_Telemetry {
 		if ( ! is_object( $screen ) || ! isset( $screen->id ) ) {
 			return;
 		}
-		if ( ! self::is_pricing_screen( (string) $screen->id ) ) {
+		if ( ! self::is_pricing_screen( (string) $screen->id ) || Segurium_Checkout_Telemetry::is_checkout_load() ) {
 			return;
 		}
 		self::record( self::EVENT_SHOWN, self::SURFACE_PRICING, '', self::landing_source() );
 	}
 
 	/**
-	 * The marker only tags an impression the page records anyway.
+	 * The alert mail's link marker on this request, or '' without one.
 	 *
 	 * @return string
 	 */
-	private static function landing_source() {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Link marker set by an emailed URL, which cannot carry a nonce; it only tags an impression this page records regardless, and anything but the literal mail is dropped.
+	public static function landing_source() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Link marker set by an emailed URL, which cannot carry a nonce; it only tags a landing, changes nothing on the site, and anything but the literal mail is dropped.
 		$src = isset( $_GET['src'] ) ? sanitize_key( wp_unslash( $_GET['src'] ) ) : '';
 		return self::SOURCE_MAIL === $src ? self::SOURCE_MAIL : '';
 	}
@@ -306,9 +306,8 @@ final class Segurium_Paywall_Telemetry {
 			array_merge( $payload, self::quota_snapshot() )
 		);
 
-		// The message queue posts non-blocking, so this catches a request
-		// the client could not build, not an unreachable CTI. A cloud
-		// outage is invisible here by design — the queue owns delivery.
+		// An unreachable CTI leaves the message in the outbox and counts as
+		// sent, so this catches only a message the outbox refused.
 		if ( ! $sent ) {
 			return new WP_Error( self::ERR_QUEUE_FAILED );
 		}
@@ -351,7 +350,7 @@ final class Segurium_Paywall_Telemetry {
 	 * Two payload fields are derived from it.
 	 *
 	 * `cta_available` is an invariant tripwire, not a cohort:
-	 * `upgrade_url()` falls back to the public pricing page, so a live
+	 * `checkout_url()` falls back to the public pricing page, so a live
 	 * install always reports 1. A 0 means the CTA painted with no
 	 * destination behind it — the regression the fallback exists to
 	 * prevent — and such an impression must not sit in the click-through
@@ -360,8 +359,8 @@ final class Segurium_Paywall_Telemetry {
 	 * `cta_embedded` is the cohort. It is 1 only for this plugin's own
 	 * pricing page — either admin base, since a network-activated
 	 * install resolves the network copy and `is_pricing_screen()`
-	 * accepts its `-network` screen id — whose render fires the
-	 * `pricing` / `shown` impression. So it answers exactly one
+	 * accepts its `-network` screen id — whose load fires the
+	 * `pricing` / `shown` impression or `checkout_opened`. So it answers exactly one
 	 * question: will the funnel see anything after this click? A 0 ends
 	 * the funnel here, and the
 	 * rest of that journey is measured on the website — the fallback
@@ -380,7 +379,7 @@ final class Segurium_Paywall_Telemetry {
 		if ( ! class_exists( 'Segurium_Entitlements' ) ) {
 			return '';
 		}
-		return (string) Segurium_Entitlements::instance()->upgrade_url();
+		return (string) Segurium_Entitlements::instance()->checkout_url();
 	}
 
 	/**

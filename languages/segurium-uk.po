@@ -2549,6 +2549,10 @@ msgstr "Дозволити лише певні країни"
 msgid "EU"
 msgstr "ЄС"
 
+#: includes/class-segurium.php:2299
+msgid "United States"
+msgstr "США"
+
 #: includes/class-segurium.php:1637
 msgid "Americas"
 msgstr "Америка"
@@ -2572,6 +2576,10 @@ msgstr "Високий ризик"
 #: includes/class-segurium.php:1648
 msgid "Search countries…"
 msgstr "Пошук країн…"
+
+#: includes/class-segurium.php:2315
+msgid "Blocking the United States will most likely block the Google and Bing search crawlers. Your site may drop out of search results. US uptime monitors and payment services may stop working too."
+msgstr "Блокування США, найімовірніше, заблокує також пошукових роботів Google і Bing. Ваш сайт може зникнути з результатів пошуку. Американські сервіси моніторингу доступності та платіжні сервіси також можуть перестати працювати."
 
 #: includes/class-segurium.php:1654
 msgid "Block Action"
@@ -4872,6 +4880,9 @@ msgstr "Більше не потрібен"
 msgid "Found better alternative"
 msgstr "Знайшов кращу альтернативу"
 
+msgid "Too expensive"
+msgstr "Занадто дорогий"
+
 msgid "Temporary deactivation"
 msgstr "Тимчасове вимкнення"
 
@@ -5221,3 +5232,6 @@ msgstr "Пропущено"
 
 msgid "Cancelled"
 msgstr "Скасовано"
+
+msgid "plus VAT where it applies"
+msgstr "плюс ПДВ, якщо застосовується"

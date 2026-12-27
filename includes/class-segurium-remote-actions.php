@@ -1971,8 +1971,8 @@ class Segurium_Remote_Actions {
 
 	/**
 	 * Buffer an outcome for delivery on the next pull. Acks ride the pull
-	 * body rather than the fire-and-forget message queue so a dropped
-	 * request retries instead of silently losing the audit trail.
+	 * body, so a dropped request retries with the next pull instead of
+	 * losing the audit trail.
 	 *
 	 * @param string $id   Action id from the envelope.
 	 * @param string $code Outcome code.

@@ -303,11 +303,12 @@ class Segurium_Storage_Settings {
 	 * uses `wp_N_options` per blog and we don't want to reach across those
 	 * boundaries here.
 	 *
+	 * @param array<string> $keep Option names to leave in place.
 	 * @return int Number of options removed.
 	 */
-	public static function delete_all(): int {
+	public static function delete_all( array $keep = array() ): int {
 		$removed = 0;
-		foreach ( self::known_keys() as $key ) {
+		foreach ( array_diff( self::known_keys(), $keep ) as $key ) {
 			if ( self::delete( $key ) ) {
 				++$removed;
 			}

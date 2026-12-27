@@ -972,6 +972,31 @@ button.button[hidden],
 	padding: 16px 20px;
 }
 
+.segurium-paywall-threats {
+	margin: 0 0 12px;
+	font-weight: 600;
+	color: #b32d2e;
+}
+
+.segurium-paywall-offer {
+	margin: 16px 0 0;
+	text-align: right;
+	color: #50575e;
+}
+
+.segurium-paywall-offer strong {
+	font-size: 15px;
+	color: #1d2327;
+}
+
+.segurium-paywall-vat,
+.segurium-paywall-guarantee {
+	margin: 2px 0 0;
+	font-size: 12px;
+	text-align: right;
+	color: #646970;
+}
+
 .segurium-badge {
 	display: inline-block;
 	font-size: 11px;
@@ -1151,6 +1176,7 @@ button.button[hidden],
 	text-decoration: underline;
 }
 
+.segurium-quota-card__vat,
 .segurium-quota-card__guarantee {
 	margin: 0;
 	font-size: 12px;
@@ -1254,8 +1280,9 @@ button.button[hidden],
 .segurium-plan__price {
 	margin: 0;
 	display: flex;
+	flex-wrap: wrap;
 	align-items: baseline;
-	gap: 6px;
+	gap: 4px 6px;
 }
 
 .segurium-plan__amount {
@@ -1268,6 +1295,12 @@ button.button[hidden],
 .segurium-plan__unit {
 	color: #50575e;
 	font-size: 13px;
+}
+
+.segurium-plan__vat {
+	flex-basis: 100%;
+	color: #646970;
+	font-size: 12px;
 }
 
 .segurium-plan__bullets {

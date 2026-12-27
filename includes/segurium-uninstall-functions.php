@@ -5,8 +5,9 @@
  * By default the encrypted backup envelopes are preserved across uninstall
  * so a reinstall can still restore components and cured files. Only when
  * the user opts in via the general settings' `uninstall_wipe_data` field do we
- * wipe `backups/`. Tables and all Segurium options are always dropped so
- * a reinstall lands on clean schema.
+ * wipe `backups/`. Tables and Segurium options are always dropped so a
+ * reinstall lands on clean schema; the key of the install stays with the
+ * backups it opens and goes with them.
  *
  * @package Segurium
  */
@@ -36,6 +37,7 @@ if ( ! class_exists( 'Segurium_Storage' ) ) {
 	require_once __DIR__ . '/storage/class-segurium-storage-tables-query.php';
 	require_once __DIR__ . '/storage/class-segurium-storage-fs.php';
 	require_once __DIR__ . '/storage/class-segurium-storage-crypto.php';
+	require_once __DIR__ . '/storage/class-segurium-storage-key.php';
 	require_once __DIR__ . '/storage/class-segurium-storage-tmp.php';
 	require_once __DIR__ . '/storage/class-segurium-storage-backup.php';
 	require_once __DIR__ . '/storage/class-segurium-storage-ip-list.php';
@@ -107,16 +109,24 @@ function segurium_remove_data_dir( $dir ) {
  * Delete all Segurium data from the database and stop every scheduled event.
  *
  * Always drops tables, Segurium options and the consent renewal dismissals
- * and two-factor data in user meta. The preserved `backups/` tree
- * is still decryptable after a reinstall: no backup key is stored.
+ * and two-factor data in user meta. The preserved `backups/` tree is still
+ * decryptable after a reinstall: the key of the install stays, in
+ * wp-config.php or in its option row. A wipe removes the key from both.
  */
 function segurium_delete_options() {
 	global $wpdb;
 
+	$wipe = segurium_uninstall_should_wipe();
 	if ( class_exists( 'Segurium_Storage' ) ) {
 		Segurium_Storage::boot();
 		Segurium_Storage::table_drop_all();
-		Segurium_Storage::setting_delete_all();
+		Segurium_Storage::setting_delete_all( $wipe ? array() : array( Segurium_Storage_Key::OPTION ) );
+	}
+	if ( $wipe ) {
+		$code = Segurium_Storage_Key::remove_constant();
+		if ( '' !== $code ) {
+			Segurium_Debug::log( '[segurium-key] KEY_CONSTANT_LEFT: ' . $code );
+		}
 	}
 
 	delete_metadata( 'user', 0, $wpdb->get_blog_prefix() . 'segurium_consent_renewal_dismissed', '', true );

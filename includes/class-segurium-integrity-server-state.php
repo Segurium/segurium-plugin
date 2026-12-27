@@ -326,6 +326,12 @@ class Segurium_Integrity_Server_State {
 
 		$now = time();
 
+		// Callers pass only components walked on disk.
+		$state = $existing['state'] ?? 'active';
+		if ( 'not_found' === $state ) {
+			$state = 'active';
+		}
+
 		// Update component metadata.
 		$this->comp_meta[ $key ] = array(
 			'slug'             => $scan_component['slug'],
@@ -338,7 +344,7 @@ class Segurium_Integrity_Server_State {
 			'last_updated'     => $scan_component['last_updated'] ?? null,
 			'latest_version'   => $scan_component['latest_version'] ?? null,
 			'vulnerable'       => ! empty( $scan_component['vulnerable'] ),
-			'state'            => $existing['state'] ?? 'active',
+			'state'            => $state,
 			'timestamp'        => $now,
 			'ok_count'         => (int) ( $scan_component['ok_count'] ?? 0 ),
 			'backup_id'        => $existing['backup_id'] ?? null,
@@ -533,7 +539,7 @@ class Segurium_Integrity_Server_State {
 			if ( isset( $scanned_set[ $key ] ) ) {
 				continue;
 			}
-			if ( in_array( $comp['state'] ?? '', array( 'deleted', 'not_found' ), true ) ) {
+			if ( in_array( $comp['state'] ?? '', self::INACTIVE_COMPONENT_STATES, true ) ) {
 				continue;
 			}
 			$comp['state'] = 'not_found';
@@ -837,16 +843,16 @@ class Segurium_Integrity_Server_State {
 
 	/**
 	 * Return all active components with their file issues. Components in
-	 * `deleted` or `ignored` state are excluded — callers driving bulk actions
-	 * (Fix All) must not touch items the user has explicitly opted out of.
+	 * `deleted`, `ignored` or `not_found` state are excluded — callers driving
+	 * bulk actions (Fix All) must not touch items the user has opted out of,
+	 * nor write into the directory of a component that left the disk.
 	 *
 	 * @return array
 	 */
 	public function get_all_active_components() {
 		$out = array();
 		foreach ( $this->comp_meta as $key => $meta ) {
-			$state = $meta['state'] ?? '';
-			if ( 'deleted' === $state || 'ignored' === $state ) {
+			if ( in_array( $meta['state'] ?? '', self::INACTIVE_COMPONENT_STATES, true ) ) {
 				continue;
 			}
 			list( $type, $slug ) = explode( ':', $key, 2 );

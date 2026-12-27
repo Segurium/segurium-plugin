@@ -7,7 +7,7 @@
  * loss is currently an inference drawn from what the site did in the
  * days before it left, and most of those inferences are unfalsifiable.
  *
- * So the Deactivate link asks. One dialog, six reasons, an optional
+ * So the Deactivate link asks. One dialog, seven reasons, an optional
  * note, and a Skip that costs the user nothing. At most one answer is
  * ever recorded per install, and only from an operator who granted cloud
  * consent: without it there is nowhere to send the answer, and asking a
@@ -46,6 +46,7 @@ final class Segurium_Deactivation_Reason {
 	const REASON_CAUSING_ISSUES    = 'causing_issues';
 	const REASON_NO_LONGER_NEEDED  = 'no_longer_needed';
 	const REASON_FOUND_ALTERNATIVE = 'found_alternative';
+	const REASON_TOO_EXPENSIVE     = 'too_expensive';
 	const REASON_TEMPORARY         = 'temporary';
 	const REASON_OTHER             = 'other';
 
@@ -72,6 +73,7 @@ final class Segurium_Deactivation_Reason {
 			self::REASON_CAUSING_ISSUES,
 			self::REASON_NO_LONGER_NEEDED,
 			self::REASON_FOUND_ALTERNATIVE,
+			self::REASON_TOO_EXPENSIVE,
 			self::REASON_TEMPORARY,
 			self::REASON_OTHER,
 		);
@@ -309,8 +311,8 @@ final class Segurium_Deactivation_Reason {
 			)
 		);
 
-		// The message queue posts non-blocking, so this catches a request
-		// the client could not build, not an unreachable CTI.
+		// An unreachable CTI leaves the message in the outbox and counts as
+		// sent, so this catches only a message the outbox refused.
 		if ( ! $sent ) {
 			return new WP_Error( self::ERR_QUEUE_FAILED );
 		}
@@ -379,7 +381,7 @@ final class Segurium_Deactivation_Reason {
 	/**
 	 * Translated label for one reason.
 	 *
-	 * `Other` reuses the catalogue's existing string; the other five are
+	 * `Other` reuses the catalogue's existing string; the other six are
 	 * this feature's own.
 	 *
 	 * @param string $reason One of {@see reasons()}.
@@ -395,6 +397,8 @@ final class Segurium_Deactivation_Reason {
 				return __( 'No longer needed', 'segurium' );
 			case self::REASON_FOUND_ALTERNATIVE:
 				return __( 'Found better alternative', 'segurium' );
+			case self::REASON_TOO_EXPENSIVE:
+				return __( 'Too expensive', 'segurium' );
 			case self::REASON_TEMPORARY:
 				return __( 'Temporary deactivation', 'segurium' );
 			default:

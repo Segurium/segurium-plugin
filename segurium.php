@@ -3,7 +3,7 @@
  * Plugin Name: Segurium – Free Malware Removal & Auto Cleanup for Hacked Websites, Antivirus Scanner, Vulnerability Alerts
  * Plugin URI:  https://segurium.com
  * Description: Website hacked? Free malware removal and auto cleanup on every site you run, plus vulnerability alerts, firewall and 2FA. Same setup everywhere.
- * Version:     1.8.1
+ * Version:     1.8.2
  * Author:      Segurium
  * License:     GPL-2.0-or-later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'SEGURIUM_VERSION', '1.8.1' );
+define( 'SEGURIUM_VERSION', '1.8.2' );
 define( 'SEGURIUM_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SEGURIUM_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SEGURIUM_PLUGIN_FILE', __FILE__ );
@@ -485,6 +485,7 @@ function segurium_load_full_plugin() {
 	require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-auto-fix-settings.php';
 	require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-cti-signature.php';
 	require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-cti-client.php';
+	require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-cti-outbox.php';
 	require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-quota.php';
 	require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-cloudflare-ranges.php';
 	require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-state-file.php';
@@ -537,6 +538,8 @@ function segurium_load_full_plugin() {
 	require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-review-prompt.php';
 	require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-phase-rows.php';
 	require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-paywall-telemetry.php';
+	require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-mail-landing.php';
+	require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-checkout-telemetry.php';
 	require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-deactivation-reason.php';
 	require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-integrity.php';
 	require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-integrity-component-discovery.php';
@@ -653,6 +656,7 @@ require_once SEGURIUM_PLUGIN_DIR . 'includes/storage/class-segurium-storage-tabl
 require_once SEGURIUM_PLUGIN_DIR . 'includes/storage/class-segurium-storage-tables-query.php';
 require_once SEGURIUM_PLUGIN_DIR . 'includes/storage/class-segurium-storage-fs.php';
 require_once SEGURIUM_PLUGIN_DIR . 'includes/storage/class-segurium-storage-crypto.php';
+require_once SEGURIUM_PLUGIN_DIR . 'includes/storage/class-segurium-storage-key.php';
 require_once SEGURIUM_PLUGIN_DIR . 'includes/storage/class-segurium-storage-tmp.php';
 require_once SEGURIUM_PLUGIN_DIR . 'includes/storage/class-segurium-storage-backup.php';
 require_once SEGURIUM_PLUGIN_DIR . 'includes/storage/class-segurium-storage-ip-list.php';
@@ -677,6 +681,7 @@ require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-cloud-endpoint.php';
 require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-iid.php';
 require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-cti-signature.php';
 require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-cti-client.php';
+require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-cti-outbox.php';
 
 Segurium_Storage::boot();
 
@@ -784,6 +789,7 @@ if ( in_array( segurium_request_tier(), $segurium_self_heal_tiers, true ) ) {
 			segurium_migrate_close_orphaned_scan_history();
 			segurium_migrate_drop_integrity_chain_event();
 			segurium_migrate_private_data_files();
+			segurium_migrate_encryption_key();
 		},
 		0
 	);
@@ -803,6 +809,31 @@ function segurium_migrate_private_data_files() {
 		if ( is_file( $dir . '/' . $name ) ) {
 			Segurium_Storage_Fs::private_file( $dir, $name );
 		}
+	}
+}
+
+/**
+ * Move the two-factor secrets from the salts to the key of the install, 200
+ * a request, and note the salt key older site-data backups were written
+ * under. `segurium_key_migration` holds the next cursor, then `done`. A pass
+ * without progress waits an hour, so a broken install does not retry on
+ * every request.
+ */
+function segurium_migrate_encryption_key() {
+	$state = Segurium_Storage::setting_get_string( 'segurium_key_migration' );
+	if ( 'done' === $state || get_transient( 'segurium_key_migration_wait' ) ) {
+		return;
+	}
+	try {
+		require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-2fa-crypto.php';
+		Segurium_Storage_Key::note_salt();
+		$next = Segurium_2FA_Crypto::rekey_batch( (int) $state );
+		if ( (int) $state === $next ) {
+			set_transient( 'segurium_key_migration_wait', 1, HOUR_IN_SECONDS );
+		}
+		Segurium_Storage::setting_set( 'segurium_key_migration', null === $next ? 'done' : (string) $next, false );
+	} catch ( Throwable $e ) {
+		Segurium_Debug::log( '[segurium] encryption key migration failed: ' . $e->getMessage() );
 	}
 }
 
@@ -1042,6 +1073,14 @@ if ( null === $segurium_groups ) {
 
 	if ( class_exists( 'Segurium_Paywall_Telemetry' ) ) {
 		Segurium_Paywall_Telemetry::register_hooks();
+	}
+
+	if ( class_exists( 'Segurium_Mail_Landing' ) ) {
+		Segurium_Mail_Landing::register_hooks();
+	}
+
+	if ( class_exists( 'Segurium_Checkout_Telemetry' ) ) {
+		Segurium_Checkout_Telemetry::register_hooks();
 	}
 
 	if ( class_exists( 'Segurium_Checkout_Prefill' ) ) {
@@ -1417,6 +1456,8 @@ function segurium_activate() {
 
 	Segurium_Account_Lock::record_installer();
 
+	Segurium_Storage_Key::settle();
+
 	// No CTI traffic on this path. IID registration, geo DB /
 	// trusted-proxies fetch, and the first plugin_activated message all
 	// run after consent (see Segurium::ajax_accept_consent and
@@ -1425,10 +1466,9 @@ function segurium_activate() {
 	// A re-activation still has to be reported — consent and an IID are
 	// already on record, and without this CTI only ever hears the
 	// deactivation. It goes through cron rather than an inline
-	// send_message: `blocking => false` does not make wp_remote_post
-	// asynchronous (Requests calls curl_exec either way and only
-	// discards the response), so an inline send would stall activation
-	// for the connect timeout on a site that cannot reach CTI.
+	// send_message: send_message waits for CTI's answer, so an inline
+	// send would stall activation for the connect timeout on a site that
+	// cannot reach CTI.
 	if ( Segurium_Storage::setting_get_bool( 'segurium_cti_consent' )
 		&& null !== Segurium_IID::get_iid()
 		&& ! wp_next_scheduled( Segurium::ACTIVATED_PING_CRON_HOOK ) ) {
@@ -1469,6 +1509,7 @@ function segurium_deactivate() {
 	Segurium_Memory_Recorder::unschedule();
 	Segurium_Self_Check::unschedule();
 	Segurium_MainWP_Fleet_Marker::unschedule();
+	Segurium_CTI_Outbox::unschedule();
 }
 register_deactivation_hook( __FILE__, 'segurium_deactivate' );
 

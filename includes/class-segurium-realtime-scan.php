@@ -5,8 +5,9 @@
  * Storage redesign: the file-integrity baseline lives in the
  * dedicated indexed `realtime_snapshot` table — one row per path — instead of
  * a single `realtime:snapshot` runtime_kv JSON blob. The reconcile streams the
- * filesystem walk (never holding the whole tree in PHP), upserts in chunks,
- * and mark-and-sweeps deleted files by generation. This removes the
+ * filesystem walk (never holding the whole tree in PHP), writes a row only
+ * when a stored value of the row changes, and removes the rows of deleted
+ * files in a separate pass over the table. This removes the
  * max_allowed_packet write ceiling and the build/read OOM that broke realtime
  * FIM on 100K+ file sites. Mirrors the async_pending redesign.
  *
@@ -18,7 +19,7 @@
  * anyway, so how often a file changes costs nothing to measure: a file that
  * moved since the previous walk scores a churn point, one that did not loses
  * one, and the score picks a wait off CHURN_LADDER. A throttled file is still
- * observed, scored and generation-stamped every tick — it is only spared the
+ * observed and scored every tick — it is only spared the
  * hash, the inspect and the deep-scan escalation until its wait elapses. The
  * ladder tops out at a day (six hours for anything a webserver might execute),
  * a threat verdict clears it, and full scans ignore it entirely.
@@ -46,6 +47,11 @@ class Segurium_Realtime_Scan {
 	const KV_GENERATION      = 'realtime:snapshot_gen';
 	const KV_BASELINE_DONE   = 'realtime:baseline_done';
 	const MIGRATION_FLAG_577 = 'segurium_migrated_577_purge_snapshot_blob';
+
+	// Stamp of a row waiting for removal. The hourly counter does not reach it.
+	const GENERATION_GONE = '4294967295';
+	// Set when rows stay that no disk check can clear. The next tick stamps all.
+	const KV_FULL_STAMP = 'realtime:full_stamp';
 
 	// Streaming/chunk sizes. WALK_CHUNK files are classified per indexed
 	// SELECT; UPSERT_CHUNK rows go in one INSERT…ON DUPLICATE statement;
@@ -534,8 +540,8 @@ class Segurium_Realtime_Scan {
 	 *
 	 * Walks the filesystem without ever holding the whole tree
 	 * in PHP, classifies each chunk against an indexed SELECT, upserts the
-	 * chunk stamped with a fresh generation, then mark-and-sweeps every row of
-	 * an older generation (the files that no longer exist). This is the
+	 * rows whose stored values changed, then sweeps the rows of the files
+	 * that no longer exist (see sweep_missing). This is the
 	 * production change-detection path; it replaces the load-whole-blob /
 	 * rewrite-whole-blob runtime_kv cycle that OOM'd and tripped
 	 * max_allowed_packet at scale.
@@ -553,6 +559,7 @@ class Segurium_Realtime_Scan {
 	 */
 	private function reconcile_snapshot() {
 		$first_run  = ! $this->baseline_complete();
+		$stamp_all  = $first_run || null !== Segurium_Storage::table_get_var( 'runtime_kv', 'SELECT kv_value FROM {{table}} WHERE kv_key = %s', array( self::KV_FULL_STAMP ) );
 		$generation = $this->next_generation();
 		$now        = time();
 
@@ -567,8 +574,9 @@ class Segurium_Realtime_Scan {
 		);
 
 		// Buffer maps an absolute path to its mtime and size for the chunk.
-		$buffer = array();
-		$flush  = function () use ( &$buffer, &$result, $generation, $now, $first_run ) {
+		$buffer  = array();
+		$tracked = 0;
+		$flush   = function () use ( &$buffer, &$result, &$tracked, $generation, $now, $first_run, $stamp_all ) {
 			if ( empty( $buffer ) ) {
 				return;
 			}
@@ -589,6 +597,7 @@ class Segurium_Realtime_Scan {
 			foreach ( $by_hash as $h => $info ) {
 				if ( $first_run ) {
 					$rows[] = $this->snapshot_row( $info['abs'], $info['mtime'], $info['size'], $generation, $now );
+					++$tracked;
 					continue;
 				}
 				if ( ! isset( $existing[ $h ] ) ) {
@@ -598,6 +607,7 @@ class Segurium_Realtime_Scan {
 					continue;
 				}
 				$prev = $existing[ $h ];
+				++$tracked;
 
 				// seen_mtime 0 is a row dbDelta carried over from before the
 				// column existed: no walk has observed this file yet, so there
@@ -620,17 +630,17 @@ class Segurium_Realtime_Scan {
 					}
 				}
 
+				if ( $stamp_all || $prev['seen_mtime'] !== $info['mtime'] || $prev['churn'] !== $churn || $prev['next_check_at'] !== $deadline ) {
+					$rows[] = $this->snapshot_row( $info['abs'], $prev['mtime'], $prev['size'], $generation, $now, $info['mtime'], $churn, $deadline );
+				}
+
 				if ( $prev['mtime'] === $info['mtime'] && $prev['size'] === $info['size'] ) {
-					$rows[] = $this->snapshot_row( $info['abs'], $info['mtime'], $info['size'], $generation, $now, $info['mtime'], $churn, $deadline );
 					continue;
 				}
 
-				// Throttled: observed, scored, generation-stamped, but not
-				// offered for hashing. The verdicted mtime/size stay put so
-				// the file is still a candidate once the deadline passes.
+				// Throttled: observed and scored, but not offered for hashing.
 				if ( $deadline > $now ) {
 					++$result['throttled'];
-					$rows[] = $this->snapshot_row( $info['abs'], $prev['mtime'], $prev['size'], $generation, $now, $info['mtime'], $churn, $deadline );
 					continue;
 				}
 
@@ -641,9 +651,10 @@ class Segurium_Realtime_Scan {
 				// let a budget-bound site starve it tick after tick, which is
 				// a longer gap than the ladder ever asks for.
 				$result['priority'][ $info['abs'] ] = $prev['next_check_at'] > 0 ? 0 : $churn;
-				$rows[]                             = $this->snapshot_row( $info['abs'], $prev['mtime'], $prev['size'], $generation, $now, $info['mtime'], $churn, $deadline );
 			}
-			Segurium_Storage::table_upsert_bulk( self::SNAPSHOT_TABLE, $rows, array( 'file_path_hash' ), self::UPSERT_CHUNK );
+			if ( ! empty( $rows ) ) {
+				Segurium_Storage::table_upsert_bulk( self::SNAPSHOT_TABLE, $rows, array( 'file_path_hash' ), self::UPSERT_CHUNK );
+			}
 			$buffer = array();
 		};
 
@@ -661,15 +672,16 @@ class Segurium_Realtime_Scan {
 		);
 		$flush();
 
-		// Any row not re-stamped with this generation is a file that vanished
-		// since the previous run → sweep it out in bounded batches.
-		Segurium_Storage::table_delete_chunked(
-			self::SNAPSHOT_TABLE,
-			'generation',
-			(string) $generation,
-			self::DELETE_CHUNK,
-			'<>'
-		);
+		if ( $stamp_all ) {
+			try {
+				$this->delete_by_generation( (string) $generation, '<>' );
+				Segurium_Storage::table_delete( 'runtime_kv', array( 'kv_key' => self::KV_FULL_STAMP ) );
+			} catch ( Segurium_Storage_Exception $e ) {
+				Segurium_Debug::log( '[segurium-realtime] E_SNAPSHOT_SWEEP ' . $e->getMessage() );
+			}
+		} else {
+			$this->sweep_missing( $tracked );
+		}
 
 		// Only now — after a full walk + sweep — is the baseline trustworthy.
 		// Marking it here (not on row presence) is what makes an interrupted
@@ -679,6 +691,99 @@ class Segurium_Realtime_Scan {
 		}
 
 		return $result;
+	}
+
+	/**
+	 * Delete the rows of removed files when the walk matched fewer rows than the table holds.
+	 *
+	 * @param int $tracked Rows the walk matched.
+	 * @return void
+	 */
+	private function sweep_missing( $tracked ) {
+		if ( $this->snapshot_count() <= $tracked ) {
+			return;
+		}
+		try {
+			$this->delete_missing();
+			if ( $this->snapshot_count() > $tracked ) {
+				Segurium_Storage::table_upsert(
+					'runtime_kv',
+					array(
+						'kv_key'     => self::KV_FULL_STAMP,
+						'kv_value'   => '1',
+						'expires_at' => null,
+						'updated_at' => time(),
+					),
+					array( 'kv_key' )
+				);
+			}
+		} catch ( Segurium_Storage_Exception $e ) {
+			Segurium_Debug::log( '[segurium-realtime] E_SNAPSHOT_SWEEP ' . $e->getMessage() );
+		}
+	}
+
+	/**
+	 * Delete each row whose stored path is outside the walked tree or no longer a file.
+	 *
+	 * @return void
+	 * @throws Segurium_Storage_Exception When a read or a write fails.
+	 */
+	private function delete_missing() {
+		global $wpdb;
+		$base   = $this->base_path . '/';
+		$data   = $this->data_dir . '/';
+		$nested = 0 === strpos( $this->data_dir, $base );
+		$after  = '';
+		// A pass that died before its delete may have marked a file that came back.
+		Segurium_Storage::table_update( self::SNAPSHOT_TABLE, array( 'generation' => 0 ), array( 'generation' => self::GENERATION_GONE ) );
+		do {
+			$wpdb->last_error = '';
+			$rows             = Segurium_Storage::table_get_results(
+				self::SNAPSHOT_TABLE,
+				'SELECT file_path_hash, file_path, mtime, size, updated_at, seen_mtime, churn, next_check_at FROM {{table}} WHERE file_path_hash > %s ORDER BY file_path_hash LIMIT %d',
+				array( $after, self::WALK_CHUNK ),
+				ARRAY_A
+			);
+			if ( '' !== (string) $wpdb->last_error ) {
+				throw new Segurium_Storage_Exception( 'snapshot page read failed: ' . esc_html( $wpdb->last_error ) );
+			}
+			$more = count( $rows ) === self::WALK_CHUNK;
+			$gone = array();
+			foreach ( $rows as $row ) {
+				$after = (string) $row['file_path_hash'];
+				$path  = (string) $row['file_path'];
+				// The database cut this path, so the full stamp tick decides.
+				if ( hash( 'sha256', $path ) !== $after ) {
+					continue;
+				}
+				if ( 0 !== strpos( $path, $base ) || ( $nested && 0 === strpos( $path, $data ) ) || ! is_file( $path ) ) {
+					$row['generation'] = self::GENERATION_GONE;
+					$gone[]            = $row;
+				}
+			}
+			if ( empty( $gone ) ) {
+				continue;
+			}
+			Segurium_Storage::table_upsert_bulk( self::SNAPSHOT_TABLE, $gone, array( 'file_path_hash' ), self::UPSERT_CHUNK );
+			$this->delete_by_generation( self::GENERATION_GONE, '=' );
+		} while ( $more );
+	}
+
+	/**
+	 * Chunked delete of snapshot rows by generation. The storage call reports no failure, so the error is read here.
+	 *
+	 * @param string $value Generation to compare with.
+	 * @param string $op    Comparison, `=` or `<>`.
+	 * @return void
+	 * @throws Segurium_Storage_Exception When the delete fails.
+	 */
+	private function delete_by_generation( $value, $op ) {
+		global $wpdb;
+		$wpdb->last_error = '';
+		Segurium_Storage::table_delete_chunked( self::SNAPSHOT_TABLE, 'generation', $value, self::DELETE_CHUNK, $op );
+		if ( '' !== (string) $wpdb->last_error ) {
+			throw new Segurium_Storage_Exception( 'snapshot delete failed: ' . esc_html( $wpdb->last_error ) );
+		}
 	}
 
 	/**

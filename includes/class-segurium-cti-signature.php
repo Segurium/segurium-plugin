@@ -14,6 +14,7 @@
  *   X-Segurium-Signature-Timestamp:  unix seconds (decimal)
  *   X-Segurium-Signature-Key-Id:     e.g. "v1"
  *   canonical blob = b"segurium-sig-v1\n" + ts + b"\n" + sha256_hex(body)
+ *   X-Segurium-Signature-V2 (calls to the site only): v2 blob, see verify_site_call()
  *
  * @package Segurium
  */
@@ -30,7 +31,10 @@ class Segurium_CTI_Signature {
 	const HEADER_SIG       = 'x-segurium-signature';
 	const HEADER_TIMESTAMP = 'x-segurium-signature-timestamp';
 	const HEADER_KEY_ID    = 'x-segurium-signature-key-id';
+	const HEADER_SIG_V2    = 'x-segurium-signature-v2';
 	const CANONICAL_PREFIX = "segurium-sig-v1\n";
+
+	const CANONICAL_PREFIX_V2 = "segurium-sig-v2\n";
 	/**
 	 * Max clock-skew tolerance in seconds. Caps the replay window; the
 	 * ±300 s slack covers a minute of NTP drift plus WP Cron's minute
@@ -98,12 +102,10 @@ class Segurium_CTI_Signature {
 	}
 
 	/**
-	 * Core Ed25519 verification over already-extracted header values and
-	 * body bytes. Reused by {@see self::verify_response()} (CTI → plugin
-	 * response bodies) and by inbound REST authentication where the caller
-	 * pulls the headers/body off a `WP_REST_Request` (the mechanism VI
-	 * scan-tick). Returns `true` on a valid signature, else a
-	 * descriptive `WP_Error`.
+	 * Core v1 Ed25519 verification over already-extracted header values
+	 * and body bytes, used for CTI → plugin response bodies. Calls CTI
+	 * makes to the site go through {@see self::verify_site_call()}.
+	 * Returns `true` on a valid signature, else a descriptive `WP_Error`.
 	 *
 	 * @param string $sig_b64 Base64 (padded or no-pad) signature.
 	 * @param string $ts_str  Decimal unix-seconds timestamp string.
@@ -114,11 +116,54 @@ class Segurium_CTI_Signature {
 	 */
 	public static function verify_signature( string $sig_b64, string $ts_str, string $key_id, string $body, string $label = 'service' ) {
 		$detail = '';
-		$code   = self::failure_code( $sig_b64, $ts_str, $key_id, $body, $detail );
+		$code   = self::failure_code( $sig_b64, $ts_str, $key_id, $body, self::CANONICAL_PREFIX, $detail );
+		return '' === $code ? true : self::error( $code, $detail, $label, $key_id );
+	}
 
+	/**
+	 * Verify the v2 signature on a call CTI made to this site. The signed
+	 * bytes name the route and this install.
+	 *
+	 * @param string $sig_b64 Base64 (padded or no-pad) v2 signature.
+	 * @param string $ts_str  Decimal unix-seconds timestamp string.
+	 * @param string $key_id  Signing key id (must be in the trust list).
+	 * @param string $body    Exact body bytes the signature covers.
+	 * @param string $purpose Route the call must be meant for.
+	 * @return true|WP_Error
+	 */
+	public static function verify_site_call( string $sig_b64, string $ts_str, string $key_id, string $body, string $purpose ) {
+		$detail = '';
+		$code   = self::site_call_failure_code( $sig_b64, $ts_str, $key_id, $body, $purpose, $detail );
+		return '' === $code ? true : self::error( $code, $detail, $purpose, $key_id );
+	}
+
+	/**
+	 * {@see self::verify_site_call()} without translation calls, for code
+	 * that runs before the text domain may load.
+	 *
+	 * @param string $sig_b64 Base64 (padded or no-pad) v2 signature.
+	 * @param string $ts_str  Decimal unix-seconds timestamp string.
+	 * @param string $key_id  Signing key id (must be in the trust list).
+	 * @param string $body    Exact body bytes the signature covers.
+	 * @param string $purpose Route the call must be meant for.
+	 * @return bool
+	 */
+	public static function is_valid_site_call( string $sig_b64, string $ts_str, string $key_id, string $body, string $purpose ): bool {
+		$detail = '';
+		return '' === self::site_call_failure_code( $sig_b64, $ts_str, $key_id, $body, $purpose, $detail );
+	}
+
+	/**
+	 * Build the WP_Error for a failed check.
+	 *
+	 * @param string $code   Failure code from {@see self::failure_code()}.
+	 * @param string $detail Clock skew in seconds, or the libsodium error text.
+	 * @param string $label  Endpoint label for error messages / logs.
+	 * @param string $key_id Key id from the signature header.
+	 * @return WP_Error
+	 */
+	private static function error( string $code, string $detail, string $label, string $key_id ): WP_Error {
 		switch ( $code ) {
-			case '':
-				return true;
 			case 'cti_signature_missing':
 				/* translators: %s: endpoint label */
 				$message = sprintf( __( 'Segurium Cloud (%s): missing signature headers.', 'segurium' ), $label );
@@ -187,7 +232,25 @@ class Segurium_CTI_Signature {
 	 */
 	public static function is_valid( string $sig_b64, string $ts_str, string $key_id, string $body ): bool {
 		$detail = '';
-		return '' === self::failure_code( $sig_b64, $ts_str, $key_id, $body, $detail );
+		return '' === self::failure_code( $sig_b64, $ts_str, $key_id, $body, self::CANONICAL_PREFIX, $detail );
+	}
+
+	/**
+	 * {@see self::failure_code()} over the v2 bytes for this install.
+	 *
+	 * @param string $sig_b64 Base64 (padded or no-pad) v2 signature.
+	 * @param string $ts_str  Decimal unix-seconds timestamp string.
+	 * @param string $key_id  Signing key id (must be in the trust list).
+	 * @param string $body    Exact body bytes the signature covers.
+	 * @param string $purpose Route the call must be meant for.
+	 * @param string $detail  Out: clock skew in seconds, or the libsodium error text.
+	 * @return string Error code, or '' when the signature verifies.
+	 */
+	private static function site_call_failure_code( string $sig_b64, string $ts_str, string $key_id, string $body, string $purpose, string &$detail ): string {
+		$iid    = (string) Segurium_IID::get_iid();
+		$prefix = self::CANONICAL_PREFIX_V2 . $purpose . "\n" . $iid . "\n";
+		$code   = self::failure_code( $sig_b64, $ts_str, $key_id, $body, $prefix, $detail );
+		return ( 'cti_signature_invalid' === $code && '' === $iid ) ? 'cti_signature_no_iid' : $code;
 	}
 
 	/**
@@ -197,10 +260,11 @@ class Segurium_CTI_Signature {
 	 * @param string $ts_str  Decimal unix-seconds timestamp string.
 	 * @param string $key_id  Signing key id (must be in the trust list).
 	 * @param string $body    Exact body bytes the signature covers.
+	 * @param string $prefix  Canonical bytes that precede the timestamp.
 	 * @param string $detail  Out: clock skew in seconds, or the libsodium error text.
 	 * @return string Error code, or '' when the signature verifies.
 	 */
-	private static function failure_code( string $sig_b64, string $ts_str, string $key_id, string $body, string &$detail ): string {
+	private static function failure_code( string $sig_b64, string $ts_str, string $key_id, string $body, string $prefix, string &$detail ): string {
 		if ( '' === $sig_b64 || '' === $ts_str || '' === $key_id ) {
 			return 'cti_signature_missing';
 		}
@@ -229,7 +293,7 @@ class Segurium_CTI_Signature {
 			return 'cti_signature_stale';
 		}
 
-		$canonical = self::CANONICAL_PREFIX . $ts_str . "\n" . hash( 'sha256', $body );
+		$canonical = $prefix . $ts_str . "\n" . hash( 'sha256', $body );
 
 		try {
 			$ok = sodium_crypto_sign_verify_detached( $sig, $canonical, $pub );

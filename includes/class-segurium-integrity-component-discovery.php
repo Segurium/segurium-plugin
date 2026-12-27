@@ -72,6 +72,7 @@ class Segurium_Integrity_Component_Discovery {
 				'slug'    => $slug,
 				'name'    => $plugin_data['Name'] ?? $slug,
 				'version' => $plugin_data['Version'] ?? '',
+				'file'    => $plugin_file,
 			);
 		}
 
@@ -184,6 +185,45 @@ class Segurium_Integrity_Component_Discovery {
 		}
 
 		return $inventory;
+	}
+
+	/**
+	 * Read a component's version from the tree collect_hashes() walks, past
+	 * the per-request caches of get_plugins(), wp_get_theme() and `$wp_version`.
+	 *
+	 * @param array $component Queue entry from discover().
+	 * @return string|null Version on disk; '' when the header file is gone or names
+	 *                     no version; null when the entry names nothing to read.
+	 */
+	public function current_version( array $component ) {
+		switch ( $component['type'] ?? '' ) {
+			case 'core':
+				$head = Segurium_Fs::read_prefix( $this->base_path . '/wp-includes/version.php', 4096 );
+				if ( false === $head ) {
+					return null;
+				}
+				return preg_match( '/^\s*\$wp_version\s*=\s*[\'"]([^\'"]+)[\'"]\s*;/m', $head, $m ) ? $m[1] : '';
+			case 'plugin':
+				$file = (string) ( $component['file'] ?? '' );
+				if ( '' === $file || 0 !== validate_file( $file ) ) {
+					return null;
+				}
+				$path = $this->base_path . '/wp-content/plugins/' . $file;
+				break;
+			case 'theme':
+				$slug = (string) ( $component['slug'] ?? '' );
+				if ( '' === $slug || 0 !== validate_file( $slug ) ) {
+					return null;
+				}
+				$path = $this->base_path . '/wp-content/themes/' . $slug . '/style.css';
+				break;
+			default:
+				return null;
+		}
+		if ( ! is_file( $path ) || ! is_readable( $path ) ) {
+			return '';
+		}
+		return (string) get_file_data( $path, array( 'Version' => 'Version' ) )['Version'];
 	}
 
 	/**

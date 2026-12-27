@@ -34,6 +34,12 @@ class Segurium_Storage_Backup {
 	const DEFAULT_MAX_BYTES = 100 * 1048576; // 100 MB.
 
 	/**
+	 * Reasons of {@see restore_detailed()} that leave the bytes of the
+	 * envelope intact: the right key opens the envelope again.
+	 */
+	const KEY_FAULTS = array( 'decrypt_failed', 'key_missing', 'salt_changed' );
+
+	/**
 	 * Registered buckets keyed by name.
 	 *
 	 * @var array<string, array{max_count:int, max_bytes:int, pinned_ids_provider:?callable, site_key:bool}>
@@ -154,9 +160,9 @@ class Segurium_Storage_Backup {
 		}
 		$key = null;
 		if ( self::site_keyed( $bucket ) ) {
-			$key = Segurium_Storage_Crypto::site_key();
+			$key = Segurium_Storage_Key::key( Segurium_Storage_Crypto::KEY_MATERIAL, true );
 			if ( null === $key ) {
-				throw new Segurium_Storage_Exception( esc_html( 'Site key unavailable for bucket ' . $bucket ) );
+				throw new Segurium_Storage_Exception( esc_html( 'Install key unavailable for bucket ' . $bucket ) );
 			}
 		}
 		$cipher = Segurium_Storage_Crypto::encrypt( $compressed, null, $key );
@@ -195,7 +201,8 @@ class Segurium_Storage_Backup {
 			)
 		);
 		if ( null !== $key ) {
-			$meta['key'] = 'site';
+			$meta['key']    = 'install';
+			$meta['key_id'] = Segurium_Storage_Key::id( $key );
 		}
 
 		if ( ! Segurium_Storage_Fs::atomic_put( $sgbk_path, $cipher ) ) {
@@ -243,6 +250,8 @@ class Segurium_Storage_Backup {
 	 *   - `meta_missing`     sidecar metadata is missing, unreadable, or malformed.
 	 *   - `read_failed`      envelope exists but is unreadable (perms / I/O).
 	 *   - `decrypt_failed`   AEAD authentication tag rejected the ciphertext.
+	 *   - `key_missing`      the install key that wrote the envelope is gone.
+	 *   - `salt_changed`     the WordPress salts rotated after a salt-keyed write.
 	 *   - `gzdecode_failed`  decrypted payload is not valid gzip.
 	 *   - `sha256_mismatch`  recomputed plaintext hash differs from the sidecar.
 	 *
@@ -283,18 +292,23 @@ class Segurium_Storage_Backup {
 				'reason'  => 'read_failed',
 			);
 		}
+		$keys = array( null );
+		if ( self::site_keyed( $bucket ) ) {
+			$keys = array_merge( Segurium_Storage_Key::candidates( Segurium_Storage_Crypto::KEY_MATERIAL ), array( Segurium_Storage_Crypto::site_key(), null ) );
+		}
 		$compressed = null;
-		foreach ( self::site_keyed( $bucket ) ? array( Segurium_Storage_Crypto::site_key(), null ) : array( null ) as $key ) {
+		foreach ( $keys as $key ) {
 			$compressed = Segurium_Storage_Crypto::decrypt( $cipher, null, $key );
 			if ( null !== $compressed ) {
 				break;
 			}
 		}
 		if ( null === $compressed ) {
-			self::log_restore_failure( $bucket, $backup_id, 'decrypt_failed' );
+			$reason = self::site_keyed( $bucket ) ? self::key_fault( $meta_path ) : 'decrypt_failed';
+			self::log_restore_failure( $bucket, $backup_id, $reason );
 			return array(
 				'content' => null,
-				'reason'  => 'decrypt_failed',
+				'reason'  => $reason,
 			);
 		}
 		$plain = @gzdecode( $compressed ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
@@ -780,6 +794,23 @@ class Segurium_Storage_Backup {
 	 */
 	public static function file_path( string $bucket, string $backup_id ): string {
 		return self::sharded_base( $bucket, $backup_id ) . '.sgbk';
+	}
+
+	/**
+	 * Why no key of a site-keyed bucket opened an envelope.
+	 *
+	 * @param string $meta_path Sidecar of the envelope.
+	 * @return string One of {@see KEY_FAULTS}.
+	 */
+	private static function key_fault( string $meta_path ): string {
+		$raw  = Segurium_Fs::read( $meta_path );
+		$meta = false === $raw ? null : json_decode( $raw, true );
+		$kind = is_array( $meta ) && isset( $meta['key'] ) ? (string) $meta['key'] : '';
+		if ( 'install' === $kind ) {
+			$held = array_map( array( 'Segurium_Storage_Key', 'id' ), Segurium_Storage_Key::candidates( Segurium_Storage_Crypto::KEY_MATERIAL ) );
+			return in_array( isset( $meta['key_id'] ) ? (string) $meta['key_id'] : '', $held, true ) ? 'decrypt_failed' : 'key_missing';
+		}
+		return 'site' === $kind && Segurium_Storage_Key::salt_changed() ? 'salt_changed' : 'decrypt_failed';
 	}
 
 	/**

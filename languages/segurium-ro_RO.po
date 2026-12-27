@@ -2781,6 +2781,10 @@ msgstr "Permite numai anumite țări"
 msgid "EU"
 msgstr "UE"
 
+#: includes/class-segurium.php:2299
+msgid "United States"
+msgstr "Statele Unite"
+
 #: includes/class-segurium.php:2099
 msgid "Americas"
 msgstr "America de Nord și Sud"
@@ -2804,6 +2808,10 @@ msgstr "Risc mare"
 #: includes/class-segurium.php:2110
 msgid "Search countries…"
 msgstr "Caută țări…"
+
+#: includes/class-segurium.php:2315
+msgid "Blocking the United States will most likely block the Google and Bing search crawlers. Your site may drop out of search results. US uptime monitors and payment services may stop working too."
+msgstr "Blocarea Statelor Unite va bloca, cel mai probabil, și crawlerele de căutare Google și Bing. Site-ul tău poate să dispară din rezultatele de căutare. Și serviciile americane de monitorizare a disponibilității și cele de plată pot să nu mai funcționeze."
 
 #: includes/class-segurium.php:2116
 msgid "Block Action"
@@ -4661,6 +4669,9 @@ msgstr "Nu mai este necesar"
 msgid "Found better alternative"
 msgstr "Am găsit o alternativă mai bună"
 
+msgid "Too expensive"
+msgstr "Prea scump"
+
 msgid "Temporary deactivation"
 msgstr "Dezactivare temporară"
 
@@ -4894,3 +4905,6 @@ msgstr "Omis"
 
 msgid "Cancelled"
 msgstr "Anulat"
+
+msgid "plus VAT where it applies"
+msgstr "plus TVA, unde este cazul"

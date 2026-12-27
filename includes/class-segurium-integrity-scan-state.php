@@ -140,7 +140,8 @@ class Segurium_Integrity_Scan_State {
 	 *                                is managed by Segurium_Storage facade).
 	 * @param object|null $cti_client Anything with `integrity_check( array $components, $trigger, $scan_id )`.
 	 *                                Defaults to a real Segurium_CTI_Client. Tests inject a stub.
-	 * @param object|null $discovery  Anything with `discover()` and `collect_hashes( $type, $slug )`.
+	 * @param object|null $discovery  Anything with `discover()` and `collect_hashes( $type, $slug )`,
+	 *                                and optionally `current_version( array $component )`.
 	 *                                Defaults to a real WordPress component scanner. Tests inject a stub.
 	 */
 	public function __construct( $base_path, $data_dir = '', $cti_client = null, $discovery = null ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed
@@ -264,8 +265,8 @@ class Segurium_Integrity_Scan_State {
 	}
 
 	/**
-	 * Enumerate the site's full component inventory and push it to CTI. Runs
-	 * non-blocking; failures are swallowed so they can't stall the scan.
+	 * Enumerate the site's full component inventory and push it to CTI. A
+	 * failed push waits in the outbox, so it cannot fail the scan.
 	 *
 	 * @return void
 	 */
@@ -317,11 +318,15 @@ class Segurium_Integrity_Scan_State {
 			throw new RuntimeException( 'integrity scan tick lost its lease; another worker took the scan over' );
 		}
 
-		$trigger    = (string) ( $this->state['trigger'] ?? 'unspecified' );
-		$scan_id    = (string) ( $this->state['scan_id'] ?? '' );
-		$cti_result = null !== $this->cti_client
-			? $this->cti_client->integrity_check( $cti_payload, $trigger, $scan_id )
-			: Segurium_Storage::cti_integrity_check( $cti_payload, $trigger, $scan_id );
+		$trigger = (string) ( $this->state['trigger'] ?? 'unspecified' );
+		$scan_id = (string) ( $this->state['scan_id'] ?? '' );
+		if ( empty( $cti_payload ) ) {
+			$cti_result = array();
+		} else {
+			$cti_result = null !== $this->cti_client
+				? $this->cti_client->integrity_check( $cti_payload, $trigger, $scan_id )
+				: Segurium_Storage::cti_integrity_check( $cti_payload, $trigger, $scan_id );
+		}
 		if ( is_wp_error( $cti_result ) || ! is_array( $cti_result ) ) {
 			return $this->handle_chunk_failure( $cti_result, $slice, $component_meta );
 		}
@@ -432,15 +437,40 @@ class Segurium_Integrity_Scan_State {
 		// so the running chunk size is $idx - $start.
 		while ( $idx < $total && ( $idx - $start ) < self::CHUNK_SIZE ) {
 			$component = $this->state['queue'][ $idx ];
+			$reads     = is_callable( array( $this->discovery, 'current_version' ) );
+			$upgrading = $this->upgrade_in_flight();
+			$before    = $reads ? $this->discovery->current_version( $component ) : null;
 			$hashes    = $this->discovery->collect_hashes( $component['type'], $component['slug'] );
-			$entry     = array(
+			$after     = $reads ? $this->discovery->current_version( $component ) : null;
+			$upgrading = $upgrading || $this->upgrade_in_flight();
+
+			// A retried chunk hashes its components again: drop the mark of the failed attempt.
+			$key                       = $component['type'] . ':' . $component['slug'];
+			$this->state['unverified'] = array_values( array_diff( $this->state['unverified'], array( $key ) ) );
+
+			// An upgrade touched the files during hashing, or left files without
+			// the header that named their version: no version describes the
+			// hashes. The queued version stays and flags the row for a rescan.
+			$header_gone = '' === $after && '' !== (string) $component['version'] && ! empty( $hashes );
+			if ( $upgrading || $before !== $after || $header_gone ) {
+				$this->state['unverified'][] = $key;
+				$slice[]                     = $component;
+				++$idx;
+				continue;
+			}
+			if ( null !== $after && '' !== $after && $after !== $component['version'] ) {
+				$component['version']                    = $after;
+				$this->state['queue'][ $idx ]['version'] = $after;
+			}
+
+			$entry   = array(
 				'component_type' => $component['type'],
 				'name'           => $component['slug'],
 				'version'        => $component['version'],
 				'path'           => $this->component_path( $component ),
 				'files'          => $hashes,
 			);
-			$encoded   = wp_json_encode( $entry );
+			$encoded = wp_json_encode( $entry );
 			// A failed encode (false) must not read as 0 bytes and defeat the
 			// cap — treat it as over-cap so the component is isolated.
 			$entry_bytes = ( false === $encoded ) ? $this->max_chunk_bytes + 1 : strlen( $encoded );
@@ -467,6 +497,21 @@ class Segurium_Integrity_Scan_State {
 		}
 
 		return array( $slice, $cti_payload, $component_meta );
+	}
+
+	/**
+	 * Whether a WordPress upgrade holds the maintenance flag on the scanned
+	 * tree. Core ignores a flag older than ten minutes, left by a crashed
+	 * upgrade, and so does this. wp_is_maintenance_mode() would include the
+	 * file and leave `$upgrading` set for the rest of the request.
+	 *
+	 * @return bool
+	 */
+	private function upgrade_in_flight() {
+		$flag = Segurium_Fs::read_prefix( $this->base_path . '/.maintenance', 256 );
+		return false !== $flag
+			&& 1 === preg_match( '/\$upgrading\s*=\s*(\d+)/', $flag, $m )
+			&& ( time() - (int) $m[1] ) < 10 * MINUTE_IN_SECONDS;
 	}
 
 	/**

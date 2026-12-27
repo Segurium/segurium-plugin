@@ -249,7 +249,7 @@
     // still true but the server-side heartbeat is older than the soft
     // threshold. Threshold matches HEARTBEAT_MAX_AGE (60 s) so the hint
     // stays silent during legitimate per-file work — a single
-    // /v1/neo-ray RTT can take ~30 s, and the per-file heartbeat in
+    // /v1/scan/submit POST can take ~30 s, and the per-file heartbeat in
     // verdict_queue refreshes between files. If the user does see the
     // hint, it means the heartbeat has aged past the watchdog window
     // without the lock being reclaimed — i.e. the watchdog isn't doing
@@ -659,17 +659,10 @@
     // has it and a keepalive fetch otherwise. Either way the report is
     // fire-and-forget: nothing here may delay or cancel the navigation,
     // and a failed report is invisible to the user.
-    function reportPaywallCta(event, surface, actionType) {
+    function sendUpgradeBeacon(params) {
         var nonce = seguriumScan && seguriumScan.paywallNonce;
         if (!nonce) return;
-
-        var params = {
-            action: 'segurium_paywall_cta',
-            nonce: nonce,
-            cta_event: event,
-            cta_surface: surface,
-            cta_action_type: actionType || ''
-        };
+        params.nonce = nonce;
 
         try {
             var body = new URLSearchParams(params);
@@ -691,6 +684,15 @@
         }
     }
 
+    function reportPaywallCta(event, surface, actionType) {
+        sendUpgradeBeacon({
+            action: 'segurium_paywall_cta',
+            cta_event: event,
+            cta_surface: surface,
+            cta_action_type: actionType || ''
+        });
+    }
+
     // Delegated so it covers the readout the server rendered on page load
     // and the one renderQuotaReadout() rebuilds on tab activation. Only
     // clicks are reported here: the readout repaints on every dashboard
@@ -700,6 +702,9 @@
         if (!node || typeof node.closest !== 'function') return;
         if (node.closest('.segurium-quota-readout-cta')) {
             reportPaywallCta('clicked', 'readout', '');
+        }
+        if (node.closest('.segurium-plan__cta')) {
+            sendUpgradeBeacon({ action: 'segurium_plans_tab_button' });
         }
     }, true);
 
@@ -719,21 +724,36 @@
 
         var titleText = i18n.paywallProTitle || 'Upgrade to Pro';
         var bodyHtml  = '';
+        var hasUrl    = !!(seguriumScan && seguriumScan.upgradeUrl);
 
         if (payload.code === 'paywall_quota_exceeded') {
             titleText = i18n.paywallQuotaTitle || 'Cleanup quota reached';
+            var threats = (listThreatsOpen === null) ? quotaThreatsOpen : listThreatsOpen;
+            if (threats > 0) {
+                bodyHtml += '<p class="segurium-paywall-threats">' +
+                    escHtml(threatsRemainingCopy(threats)) + '</p>';
+            }
             var q       = payload.quota || {};
             var used    = (typeof q.used === 'number') ? q.used : 0;
             var pwindow = (typeof q.window_days === 'number' && q.window_days > 0) ? q.window_days : 30;
             var copy    = (i18n.paywallQuotaCopy || "You've used %1$d cloud cleanups in the last %2$d days. Upgrade to Pro for an unbounded cloud cleanup quota.")
                 .replace('%1$d', String(used))
                 .replace('%2$d', String(pwindow));
-            bodyHtml  = '<p style="margin:0 0 12px;">' + escHtml(copy) + '</p>';
+            bodyHtml += '<p style="margin:0 0 12px;">' + escHtml(copy) + '</p>';
             var resetsOn = formatLocalizedDate(q.next_slot_at);
             if (resetsOn) {
                 var resetsCopy = (i18n.paywallQuotaResets || 'Next slot opens %s')
                     .replace('%s', resetsOn);
                 bodyHtml += '<p style="margin:0;color:#646970;">' + escHtml(resetsCopy) + '</p>';
+            }
+            if (hasUrl) {
+                bodyHtml += '<p class="segurium-paywall-offer"><strong>' +
+                    escHtml(seguriumScan.proPrice) + '</strong> ' +
+                    escHtml(i18n.perYearPerSite || '/year per site') + '</p>' +
+                    '<p class="segurium-paywall-vat">' +
+                    escHtml(i18n.plusVat || 'plus VAT where it applies') + '</p>' +
+                    '<p class="segurium-paywall-guarantee">' +
+                    escHtml(i18n.moneyBackGuarantee || '14-day money-back guarantee.') + '</p>';
             }
         } else {
             // Unknown code — fall back to the server's own message so we
@@ -745,7 +765,6 @@
 
         title.textContent  = titleText;
         content.innerHTML  = bodyHtml;
-        var hasUrl         = !!(seguriumScan && seguriumScan.upgradeUrl);
         okBtn.textContent  = hasUrl
             ? (i18n.paywallProUpgrade || 'Upgrade to Pro')
             : (i18n.closeBtn || 'Close');
@@ -904,6 +923,10 @@
         : 0;
     var quotaLastEnvelope = null;
     var quotaEnvelopeRetried = false;
+    // Malicious count of the scanner list under the filter the operator
+    // has on, null until the list loads. The quota dialog names this one:
+    // quotaThreatsOpen stops following the list once "Recent only" is off.
+    var listThreatsOpen = null;
 
     function setQuotaThreatsOpen(n) {
         var next = (typeof n === 'number' && n > 0) ? n : 0;
@@ -938,11 +961,15 @@
         return '<span class="segurium-quota-card__meter">' + slots + '</span>';
     }
 
+    function threatsRemainingCopy(n) {
+        return (i18n.threatsRemaining || '%d threats still need your attention')
+            .replace('%d', String(n));
+    }
+
     // At-limit card. Mirrors Segurium::quota_card_html() so a tab switch
     // cannot repaint the card into something else.
     function quotaCardHtml(used, limit, usageCopy, threats) {
-        var threatCopy = (i18n.threatsRemaining || '%d threats still need your attention')
-            .replace('%d', String(threats));
+        var threatCopy = threatsRemainingCopy(threats);
         var target = seguriumScan.upgradeOffsite ? ' target="_blank" rel="noopener noreferrer"' : '';
         return '<div class="segurium-quota-card__body">' +
             '<div class="segurium-quota-card__headline">' +
@@ -965,6 +992,8 @@
             escAttr(seguriumScan.upgradeUrl) + '"' + target + '>' +
             escHtml(i18n.quotaReadoutUpgradeCta || 'Upgrade to Pro') + '</a>' +
             '</p>' +
+            '<p class="segurium-quota-card__vat">' +
+            escHtml(i18n.plusVat || 'plus VAT where it applies') + '</p>' +
             '<p class="segurium-quota-card__guarantee">' +
             escHtml(i18n.moneyBackGuarantee || '14-day money-back guarantee.') + '</p>' +
             '</div>';
@@ -1734,6 +1763,7 @@
             ssLastCounts = Object.assign({ all: 0, malicious: 0, cleaned: 0, fixed: 0, ignored: 0 }, data.counts || {});
             updateTabCounts(ssLastCounts);
             updateThreatBanner(ssLastCounts);
+            listThreatsOpen = ssLastCounts.malicious;
             // Only the recent window feeds the quota card. `counts` follows
             // whatever `recent_only` the request carried, and the server
             // pre-render always measures the recent window — taking an
@@ -1839,8 +1869,7 @@
                 return;
             }
             if (n > 0) {
-                var tpl = i18n.threatsRemaining || '%d threats still need your attention';
-                banner.textContent = tpl.replace('%d', String(n));
+                banner.textContent = threatsRemainingCopy(n);
                 banner.classList.remove('is-clear');
                 banner.classList.remove('is-empty');
             } else {
@@ -1982,6 +2011,7 @@
             if (to && from !== to) ssLastCounts[to] = (ssLastCounts[to] || 0) + 1;
             updateTabCounts(ssLastCounts);
             updateThreatBanner(ssLastCounts);
+            listThreatsOpen = ssLastCounts.malicious;
             // Same recent-window rule as applyServerState().
             if (ssRecentOnly) setQuotaThreatsOpen(ssLastCounts.malicious);
             updateIssueMarkers(ssLastCounts);
@@ -3046,6 +3076,7 @@
         var isPerPage = 20;
         var isScanning = false;
         var isExpandedKey = null; // track expanded component "{type}:{slug}"
+        var IS_FILE_BATCH = 50;
 
         // Per-page-load file-ordering snapshot, keyed by component. On the
         // first render of a component's file list, files in 'open' state
@@ -3155,6 +3186,8 @@
         function renderIntegrityState(data) {
             if (data.issue_mark) syncNavAlert('integrity-scanner', data.issue_mark.raised, data.issue_mark.label);
             renderISRescanNotice(data.rescan);
+            var openDetail = isTbody.querySelector('.segurium-is-detail-row');
+            var keepHeight = openDetail ? openDetail.offsetHeight : 0;
             isTbody.innerHTML = '';
             if (!data.items || data.items.length === 0) {
                 isTbody.innerHTML = '<tr><td colspan="6">' +
@@ -3240,7 +3273,7 @@
 
                 // Re-expand previously expanded row.
                 if (isExpandedKey && compKey(comp) === isExpandedKey && showFiles) {
-                    toggleISDetail(comp, tr);
+                    toggleISDetail(comp, tr, keepHeight);
                 }
             });
             isFixAll.disabled = !hasActionable || !!(data.rescan && data.rescan.reason);
@@ -3688,7 +3721,7 @@
             next();
         }
 
-        function toggleISDetail(comp, parentTr) {
+        function toggleISDetail(comp, parentTr, keepHeight) {
             var next = parentTr.nextElementSibling;
             var isOpen = next && next.classList.contains('segurium-is-detail-row');
 
@@ -3713,49 +3746,68 @@
             var td = document.createElement('td');
             td.colSpan = 6;
 
-            var html = '<table class="segurium-is-file-table widefat"><thead><tr>' +
+            td.innerHTML = '<table class="segurium-is-file-table widefat"><thead><tr>' +
                 '<th>' + escHtml(i18n.file || 'File') + '</th>' +
                 '<th>' + escHtml(i18n.state || 'State') + '</th>' +
                 '<th>' + escHtml(i18n.verdict || 'Verdict') + '</th>' +
                 '<th>' + escHtml(i18n.actions || 'Actions') + '</th>' +
-                '</tr></thead><tbody>';
-            isOrderedFiles(comp).forEach(function (f) {
-                var verdictCls = '';
-                var verdictLabel = f.verdict || '';
-                if (f.verdict === 'modified') verdictCls = 'segurium-state--malware';
-                else if (f.verdict === 'unknown' || f.verdict === 'version_not_found') {
-                    verdictCls = 'segurium-state--fixed';
-                    verdictLabel = i18n.unrecognizedFile || 'unrecognized file';
-                } else if (f.verdict === 'missing') verdictCls = 'segurium-state--ignored';
-
-                // UI-only overlay (SHA-256 join with malware scanner): when the
-                // same file body is currently flagged malicious, suffix the
-                // verdict cell. Stored verdict in DB is unchanged.
-                var verdictHtml = '<span class="' + verdictCls + '">' + escHtml(verdictLabel) + '</span>';
-                if (f.has_malware) {
-                    verdictHtml += ' <span class="segurium-state--malware"> / ' +
-                        escHtml(i18n.verdictMalwareSuffix || '(!) malware') +
-                        '</span>';
-                }
-
-                var stateCls = '';
-                if (f.state === 'open') stateCls = 'segurium-state--malware';
-                else if (f.state === 'fixed') stateCls = 'segurium-state--cleaned';
-                else if (f.state === 'deleted') stateCls = 'segurium-state--cleaned';
-                else if (f.state === 'ignored') stateCls = 'segurium-state--ignored';
-
-                html += '<tr><td>' + escHtml(f.path) +
-                    (f.sha256 ? '<br><span style="font-size:11px;color:#999">SHA256: <span style="user-select:all">' + escHtml(f.sha256) + '</span></span>' : '') +
-                    '</td>' +
-                    '<td><span class="' + stateCls + '">' + escHtml(f.state || '') + '</span></td>' +
-                    '<td>' + verdictHtml + '</td>' +
-                    '<td>' + buildISFileActions(comp, f) + '</td></tr>';
-            });
-            html += '</tbody></table>';
-            td.innerHTML = html;
+                '</tr></thead><tbody></tbody></table>';
+            if (keepHeight) detailTr.style.height = keepHeight + 'px';
             detailTr.appendChild(td);
             parentTr.after(detailTr);
             bindISFileActionHandlers(detailTr, comp);
+            renderISFileRows(comp, detailTr);
+        }
+
+        // Rows go in a batch per task so the browser can paint and take
+        // input between batches; a single pass over a few thousand rows
+        // blocks the tab for over a second.
+        function renderISFileRows(comp, detailTr) {
+            var tbody = detailTr.querySelector('tbody');
+            var files = isOrderedFiles(comp);
+            var next = 0;
+            (function batch() {
+                if (!tbody.isConnected) return;
+                var end = Math.min(next + IS_FILE_BATCH, files.length);
+                var html = '';
+                for (; next < end; next++) html += buildISFileRow(comp, files[next]);
+                tbody.insertAdjacentHTML('beforeend', html);
+                if (next < files.length) setTimeout(batch, 0);
+                else detailTr.style.height = '';
+            })();
+        }
+
+        function buildISFileRow(comp, f) {
+            var verdictCls = '';
+            var verdictLabel = f.verdict || '';
+            if (f.verdict === 'modified') verdictCls = 'segurium-state--malware';
+            else if (f.verdict === 'unknown' || f.verdict === 'version_not_found') {
+                verdictCls = 'segurium-state--fixed';
+                verdictLabel = i18n.unrecognizedFile || 'unrecognized file';
+            } else if (f.verdict === 'missing') verdictCls = 'segurium-state--ignored';
+
+            // UI-only overlay (SHA-256 join with malware scanner): when the
+            // same file body is currently flagged malicious, suffix the
+            // verdict cell. Stored verdict in DB is unchanged.
+            var verdictHtml = '<span class="' + verdictCls + '">' + escHtml(verdictLabel) + '</span>';
+            if (f.has_malware) {
+                verdictHtml += ' <span class="segurium-state--malware"> / ' +
+                    escHtml(i18n.verdictMalwareSuffix || '(!) malware') +
+                    '</span>';
+            }
+
+            var stateCls = '';
+            if (f.state === 'open') stateCls = 'segurium-state--malware';
+            else if (f.state === 'fixed') stateCls = 'segurium-state--cleaned';
+            else if (f.state === 'deleted') stateCls = 'segurium-state--cleaned';
+            else if (f.state === 'ignored') stateCls = 'segurium-state--ignored';
+
+            return '<tr><td>' + escHtml(f.path) +
+                (f.sha256 ? '<br><span style="font-size:11px;color:#999">SHA256: <span style="user-select:all">' + escHtml(f.sha256) + '</span></span>' : '') +
+                '</td>' +
+                '<td><span class="' + stateCls + '">' + escHtml(f.state || '') + '</span></td>' +
+                '<td>' + verdictHtml + '</td>' +
+                '<td>' + buildISFileActions(comp, f) + '</td></tr>';
         }
 
         function bindISFileActionHandlers(detailTr, comp) {
@@ -3772,138 +3824,138 @@
                 };
             }
 
+            var fileButtonHandlers = {};
+
             // Fix (restore integrity for modified, delete for new/unknown)
-            detailTr.querySelectorAll('.segurium-is-fix-btn').forEach(function (btn) {
-                btn.addEventListener('click', function () {
-                    var d = getData(btn);
-                    var fixVerdict = (d.verdict === 'unknown' || d.verdict === 'version_not_found') ? 'new' : 'modified';
-                    btn.disabled = true;
-                    btn.textContent = i18n.processing || '...';
-                    post({
-                        action: 'segurium_integrity_fix_file', nonce: intNonce,
-                        comp_type: d.type, comp_slug: d.slug, comp_version: d.version,
-                        file_path: d.path, sha256: d.sha256, verdict: fixVerdict
-                    }).then(function (r) {
-                        // Per-file integrity-fix can hit the
-                        // shared 3/30d quota when verdict='new' (delete added
-                        // file). Show the upsell instead of a generic alert.
-                        if (isPaywallResponse(r)) {
-                            showPaywallModal(r.data);
-                            loadIntegrityState();
-                            return;
-                        }
-                        if (!r.success) seguriumNoticeFromError(r.data, i18n.intFixFailed || 'Fix failed');
-                        loadIntegrityState();
-                    }).catch(function () { loadIntegrityState(); });
-                });
-            });
-
-            // Diff
-            detailTr.querySelectorAll('.segurium-is-diff-btn').forEach(function (btn) {
-                btn.addEventListener('click', function () {
-                    var d = getData(btn);
-                    btn.disabled = true;
-                    btn.textContent = i18n.processing || '...';
-                    post({
-                        action: 'segurium_integrity_diff_file', nonce: intNonce,
-                        comp_type: d.type, comp_slug: d.slug, comp_version: d.version, file_path: d.path
-                    }).then(function (r) {
-                        btn.disabled = false;
-                        btn.textContent = i18n.intDiff || 'Diff';
-                        if (!r.success) { seguriumNoticeFromError(r.data, i18n.intDiffFailed || 'Diff failed'); return; }
-                        try { showDiffModal(r.data.path, atob(r.data.original), atob(r.data.current)); }
-                        catch (e) { seguriumNotice((i18n.intDiffDecodeError || 'Diff decode error') + ': ' + e.message); }
-                    }).catch(function () {
-                        btn.disabled = false;
-                        btn.textContent = i18n.intDiff || 'Diff';
-                    });
-                });
-            });
-
-            // Ignore
-            detailTr.querySelectorAll('.segurium-is-file-ignore').forEach(function (btn) {
-                btn.addEventListener('click', function () {
-                    var d = getData(btn);
-                    btn.disabled = true;
-                    post({
-                        action: 'segurium_integrity_ignore_file', nonce: seguriumScan.nonce,
-                        slug: d.slug, type: d.type, file_path: d.path
-                    }).then(function () { loadIntegrityState(); }).catch(function () { loadIntegrityState(); });
-                });
-            });
-
-            // Remove from ignore
-            detailTr.querySelectorAll('.segurium-is-file-unignore').forEach(function (btn) {
-                btn.addEventListener('click', function () {
-                    var d = getData(btn);
-                    btn.disabled = true;
-                    post({
-                        action: 'segurium_integrity_unignore_file', nonce: seguriumScan.nonce,
-                        slug: d.slug, type: d.type, file_path: d.path
-                    }).then(function () { loadIntegrityState(); }).catch(function () { loadIntegrityState(); });
-                });
-            });
-
-            // Restore from backup (file-level)
-            detailTr.querySelectorAll('.segurium-is-file-restore').forEach(function (btn) {
-                btn.addEventListener('click', function () {
-                    var d = getData(btn);
-                    btn.disabled = true;
-                    btn.textContent = i18n.processing || '...';
-                    // Find backup_id from the comp files array
-                    var bkpId = '';
-                    (comp.files || []).forEach(function (f) {
-                        if (f.path === d.path && f.backup_id) bkpId = f.backup_id;
-                    });
-                    if (!bkpId) {
-                        // Belt-and-braces: buildISFileActions already hides
-                        // Restore when f.backup_id is empty, but rotation
-                        // can drift between render and click.
-                        btn.disabled = false;
-                        btn.textContent = i18n.intRestore || 'Restore';
-                        seguriumNotice(
-                            i18n.intRestoreNoBackup ||
-                            'Cannot restore — no backup recorded for this file. The backup may have been rotated out.'
-                        );
+            fileButtonHandlers['segurium-is-fix-btn'] = function (btn) {
+                var d = getData(btn);
+                var fixVerdict = (d.verdict === 'unknown' || d.verdict === 'version_not_found') ? 'new' : 'modified';
+                btn.disabled = true;
+                btn.textContent = i18n.processing || '...';
+                post({
+                    action: 'segurium_integrity_fix_file', nonce: intNonce,
+                    comp_type: d.type, comp_slug: d.slug, comp_version: d.version,
+                    file_path: d.path, sha256: d.sha256, verdict: fixVerdict
+                }).then(function (r) {
+                    // Per-file integrity-fix can hit the
+                    // shared 3/30d quota when verdict='new' (delete added
+                    // file). Show the upsell instead of a generic alert.
+                    if (isPaywallResponse(r)) {
+                        showPaywallModal(r.data);
                         loadIntegrityState();
                         return;
                     }
-                    post({
-                        action: 'segurium_integrity_restore_file', nonce: intNonce,
-                        backup_id: bkpId, comp_type: d.type, comp_slug: d.slug, file_path: d.path
-                    }).then(function (r) {
-                        if (!r.success) seguriumNoticeFromError(r.data, i18n.intRestoreFailed || 'Restore failed');
-                        loadIntegrityState();
-                    }).catch(function () { loadIntegrityState(); });
+                    if (!r.success) seguriumNoticeFromError(r.data, i18n.intFixFailed || 'Fix failed');
+                    loadIntegrityState();
+                }).catch(function () { loadIntegrityState(); });
+            };
+
+            // Diff
+            fileButtonHandlers['segurium-is-diff-btn'] = function (btn) {
+                var d = getData(btn);
+                btn.disabled = true;
+                btn.textContent = i18n.processing || '...';
+                post({
+                    action: 'segurium_integrity_diff_file', nonce: intNonce,
+                    comp_type: d.type, comp_slug: d.slug, comp_version: d.version, file_path: d.path
+                }).then(function (r) {
+                    btn.disabled = false;
+                    btn.textContent = i18n.intDiff || 'Diff';
+                    if (!r.success) { seguriumNoticeFromError(r.data, i18n.intDiffFailed || 'Diff failed'); return; }
+                    try { showDiffModal(r.data.path, atob(r.data.original), atob(r.data.current)); }
+                    catch (e) { seguriumNotice((i18n.intDiffDecodeError || 'Diff decode error') + ': ' + e.message); }
+                }).catch(function () {
+                    btn.disabled = false;
+                    btn.textContent = i18n.intDiff || 'Diff';
                 });
-            });
+            };
+
+            // Ignore
+            fileButtonHandlers['segurium-is-file-ignore'] = function (btn) {
+                var d = getData(btn);
+                btn.disabled = true;
+                post({
+                    action: 'segurium_integrity_ignore_file', nonce: seguriumScan.nonce,
+                    slug: d.slug, type: d.type, file_path: d.path
+                }).then(function () { loadIntegrityState(); }).catch(function () { loadIntegrityState(); });
+            };
+
+            // Remove from ignore
+            fileButtonHandlers['segurium-is-file-unignore'] = function (btn) {
+                var d = getData(btn);
+                btn.disabled = true;
+                post({
+                    action: 'segurium_integrity_unignore_file', nonce: seguriumScan.nonce,
+                    slug: d.slug, type: d.type, file_path: d.path
+                }).then(function () { loadIntegrityState(); }).catch(function () { loadIntegrityState(); });
+            };
+
+            // Restore from backup (file-level)
+            fileButtonHandlers['segurium-is-file-restore'] = function (btn) {
+                var d = getData(btn);
+                btn.disabled = true;
+                btn.textContent = i18n.processing || '...';
+                // Find backup_id from the comp files array
+                var bkpId = '';
+                (comp.files || []).forEach(function (f) {
+                    if (f.path === d.path && f.backup_id) bkpId = f.backup_id;
+                });
+                if (!bkpId) {
+                    // Belt-and-braces: buildISFileActions already hides
+                    // Restore when f.backup_id is empty, but rotation
+                    // can drift between render and click.
+                    btn.disabled = false;
+                    btn.textContent = i18n.intRestore || 'Restore';
+                    seguriumNotice(
+                        i18n.intRestoreNoBackup ||
+                        'Cannot restore — no backup recorded for this file. The backup may have been rotated out.'
+                    );
+                    loadIntegrityState();
+                    return;
+                }
+                post({
+                    action: 'segurium_integrity_restore_file', nonce: intNonce,
+                    backup_id: bkpId, comp_type: d.type, comp_slug: d.slug, file_path: d.path
+                }).then(function (r) {
+                    if (!r.success) seguriumNoticeFromError(r.data, i18n.intRestoreFailed || 'Restore failed');
+                    loadIntegrityState();
+                }).catch(function () { loadIntegrityState(); });
+            };
 
             // View file content
-            detailTr.querySelectorAll('.segurium-is-view-btn').forEach(function (btn) {
-                btn.addEventListener('click', function () {
-                    var d = getData(btn);
-                    btn.disabled = true;
-                    btn.textContent = i18n.processing || '...';
-                    post({
-                        action: 'segurium_integrity_view_file', nonce: intNonce,
-                        file_path: d.path
-                    }).then(function (r) {
-                        btn.disabled = false;
-                        btn.textContent = i18n.view || 'View';
-                        if (!r.success) { seguriumNoticeFromError(r.data, i18n.intViewFailed || 'View failed'); return; }
-                        var modal = el('segurium-diff-modal');
-                        var titleEl = el('segurium-diff-title');
-                        var contentEl = el('segurium-diff-content');
-                        titleEl.textContent = d.path;
-                        var text = '';
-                        try { text = atob(r.data.content); } catch (e) { text = r.data.content || ''; }
-                        contentEl.innerHTML = '<pre style="margin:0;padding:12px;font-size:12px;white-space:pre-wrap;word-break:break-all;">' + escHtml(text) + '</pre>';
-                        modal.style.display = '';
-                        document.body.style.overflow = 'hidden';
-                    }).catch(function () {
-                        btn.disabled = false;
-                        btn.textContent = i18n.view || 'View';
-                    });
+            fileButtonHandlers['segurium-is-view-btn'] = function (btn) {
+                var d = getData(btn);
+                btn.disabled = true;
+                btn.textContent = i18n.processing || '...';
+                post({
+                    action: 'segurium_integrity_view_file', nonce: intNonce,
+                    file_path: d.path
+                }).then(function (r) {
+                    btn.disabled = false;
+                    btn.textContent = i18n.view || 'View';
+                    if (!r.success) { seguriumNoticeFromError(r.data, i18n.intViewFailed || 'View failed'); return; }
+                    var modal = el('segurium-diff-modal');
+                    var titleEl = el('segurium-diff-title');
+                    var contentEl = el('segurium-diff-content');
+                    titleEl.textContent = d.path;
+                    var text = '';
+                    try { text = atob(r.data.content); } catch (e) { text = r.data.content || ''; }
+                    contentEl.innerHTML = '<pre style="margin:0;padding:12px;font-size:12px;white-space:pre-wrap;word-break:break-all;">' + escHtml(text) + '</pre>';
+                    modal.style.display = '';
+                    document.body.style.overflow = 'hidden';
+                }).catch(function () {
+                    btn.disabled = false;
+                    btn.textContent = i18n.view || 'View';
+                });
+            };
+
+            detailTr.addEventListener('click', function (e) {
+                var btn = e.target.closest('button');
+                if (!btn || btn.disabled) return;
+                Object.keys(fileButtonHandlers).some(function (cls) {
+                    if (!btn.classList.contains(cls)) return false;
+                    fileButtonHandlers[cls](btn);
+                    return true;
                 });
             });
         }
@@ -4586,7 +4638,8 @@
         var REGIONS = {
             eu:           ['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE',
                            'IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE'],
-            americas:     ['US','CA','MX','BR','AR','CL','CO','PE','VE','EC','BO','UY','PY','GY',
+            us:           ['US'],
+            americas:     ['CA','MX','BR','AR','CL','CO','PE','VE','EC','BO','UY','PY','GY',
                            'SR','BZ','GT','HN','SV','NI','CR','PA','CU','JM','HT','DO','TT','BB',
                            'LC','VC','GD','AG','DM','KN','AW','CW','SX','TC','KY','VG','VI','BM',
                            'GL','GP','MQ','GF','PM','FK'],
@@ -4628,6 +4681,7 @@
         var statsTbody      = el('segurium-geo-stats-tbody');
         var modeRadios      = document.querySelectorAll('input[name="segurium-geo-mode"]');
         var regionBtns      = document.querySelectorAll('.segurium-geo-region-btn');
+        var usWarning       = el('segurium-geo-us-warning');
         var gate            = saveGate(saveBtn, [el('segurium-feature-geo')], '#segurium-geo-country-input');
 
         // ─ helpers
@@ -4676,6 +4730,12 @@
             });
         }
 
+        function updateUsWarning() {
+            var listed = selectedCodes.indexOf('US') !== -1;
+            var blocked = ('allow' === getMode()) ? !listed : listed;
+            usWarning.style.display = blocked ? '' : 'none';
+        }
+
         // ─ country picker
 
         function renderTags() {
@@ -4696,6 +4756,7 @@
                 tagsContainer.appendChild(tag);
             });
             updateRegionButtonStates();
+            updateUsWarning();
         }
 
         function addCountry(code) {

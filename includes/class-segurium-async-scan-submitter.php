@@ -83,8 +83,8 @@ class Segurium_Async_Scan_Submitter {
 		'cti_file_exceeds_memory_headroom' => 'low_memory',
 	);
 
-	// Measured at 2.3 per buffered byte: the multipart copy and the gzip copy coexist.
-	const FLUSH_MEMORY_FACTOR  = 2.5;
+	// Measured at 1.0 per buffered byte: the request on the wire is the one copy beside the buffer.
+	const FLUSH_MEMORY_FACTOR  = 1.2;
 	const MEMORY_RESERVE_BYTES = 4194304;
 
 	/**

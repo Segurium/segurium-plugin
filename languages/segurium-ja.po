@@ -2437,6 +2437,10 @@ msgstr "特定の国のみ許可"
 msgid "EU"
 msgstr "EU"
 
+#: includes/class-segurium.php:2299
+msgid "United States"
+msgstr "米国"
+
 #: includes/class-segurium.php:1637
 msgid "Americas"
 msgstr "アメリカ大陸"
@@ -2460,6 +2464,10 @@ msgstr "高リスク"
 #: includes/class-segurium.php:1648
 msgid "Search countries…"
 msgstr "国を検索…"
+
+#: includes/class-segurium.php:2315
+msgid "Blocking the United States will most likely block the Google and Bing search crawlers. Your site may drop out of search results. US uptime monitors and payment services may stop working too."
+msgstr "米国をブロックすると、Google や Bing の検索クローラーもブロックされる可能性が高くなります。サイトが検索結果に表示されなくなる場合があります。米国の稼働監視サービスや決済サービスも動作しなくなる場合があります。"
 
 #: includes/class-segurium.php:1654
 msgid "Block Action"
@@ -4650,6 +4658,9 @@ msgstr "必要なくなった"
 msgid "Found better alternative"
 msgstr "より良い代替品が見つかった"
 
+msgid "Too expensive"
+msgstr "価格が高すぎる"
+
 msgid "Temporary deactivation"
 msgstr "一時的な無効化"
 
@@ -4952,3 +4963,6 @@ msgstr "スキップ済み"
 
 msgid "Cancelled"
 msgstr "キャンセル済み"
+
+msgid "plus VAT where it applies"
+msgstr "該当する場合は別途 VAT がかかります"

@@ -93,7 +93,7 @@ class Segurium_Storage_Schema_Registry {
 	 * Register every Stage-1 table. Called once by the main façade boot().
 	 */
 	public static function boot(): void {
-		self::register( 'integrity_issues', self::sql_integrity_issues(), 2, 'created_at' );
+		self::register( 'integrity_issues', self::sql_integrity_issues(), 3, 'created_at' );
 		self::register( 'scan_history', self::sql_scan_history(), 5, 'started_at' );
 		self::register( 'scan_runs', self::sql_scan_runs(), 1, 'started_at' );
 		self::register( 'scan_findings', self::sql_scan_findings(), 3, 'created_at' );
@@ -107,9 +107,32 @@ class Segurium_Storage_Schema_Registry {
 		self::register( 'realtime_snapshot', self::sql_realtime_snapshot(), 2, 'updated_at' );
 		self::register( 'self_check_history', self::sql_self_check_history(), 1, 'created_at' );
 		self::register( 'scheduled_scan_log', self::sql_scheduled_scan_log(), 1, 'created_at' );
+		self::register( 'cti_outbox', self::sql_cti_outbox(), 1, 'created_at' );
 	}
 
-	/** SQL for the integrity_issues table. */
+	/**
+	 * SQL for the cti_outbox table: telemetry calls the cloud has not taken
+	 * yet, sent again oldest first. `body` holds the JSON request body.
+	 */
+	private static function sql_cti_outbox(): string {
+		return "CREATE TABLE {prefix}segurium_cti_outbox (
+			id bigint unsigned NOT NULL AUTO_INCREMENT,
+			msg_id char(36) NOT NULL,
+			endpoint varchar(32) NOT NULL,
+			body mediumtext NOT NULL,
+			created_at int unsigned NOT NULL,
+			attempts smallint unsigned NOT NULL DEFAULT 0,
+			last_error varchar(64) NOT NULL DEFAULT '',
+			PRIMARY KEY  (id),
+			KEY idx_created (created_at)
+		)";
+	}
+
+	/**
+	 * SQL for the integrity_issues table. MyISAM caps a key at 1000 bytes and
+	 * utf8mb4 counts 4 bytes per character, so the unique key takes the first
+	 * 150 characters of the slug: (10 + 150 + 64) * 4 = 896 bytes.
+	 */
 	private static function sql_integrity_issues(): string {
 		return "CREATE TABLE {prefix}segurium_integrity_issues (
 			id bigint unsigned NOT NULL AUTO_INCREMENT,
@@ -127,7 +150,7 @@ class Segurium_Storage_Schema_Registry {
 			created_at int unsigned NOT NULL,
 			fixed_at int unsigned DEFAULT NULL,
 			PRIMARY KEY  (id),
-			UNIQUE KEY uq_comp_file (comp_type, comp_slug, file_path_hash),
+			UNIQUE KEY uq_comp_file (comp_type, comp_slug(150), file_path_hash),
 			KEY idx_status (status, created_at),
 			KEY idx_comp (comp_type, comp_slug),
 			KEY idx_created (created_at)

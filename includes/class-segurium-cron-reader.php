@@ -18,8 +18,8 @@ final class Segurium_Cron_Reader {
 
 	const KIND                   = 'cron';
 	const BODY_VERSION           = 1;
-	const MAX_SOURCE_BYTES       = 65536;
-	const MAX_EVENT_SOURCE_BYTES = 262144;
+	const MAX_SOURCE_BYTES       = 786432;
+	const MAX_EVENT_SOURCE_BYTES = 786432;
 	const MAX_FILE_BYTES         = 5242880;
 	const MAX_ARGS_DEPTH         = 8;
 	const MAX_ARGS_NODES         = 2000;
@@ -342,11 +342,12 @@ final class Segurium_Cron_Reader {
 				$entry['lines'] = array( $source['start'], $source['end'] );
 			} elseif ( Segurium_Callback_Source::ORIGIN_FILE === $source['origin'] ) {
 				$file            = self::file( $source['file'], $source['start'], $source['end'], min( self::MAX_SOURCE_BYTES, $budget ), $hashes );
-				$budget         -= strlen( $file['lines'] );
+				$lines           = self::fit( $file['lines'], min( self::MAX_SOURCE_BYTES, $budget ) );
+				$budget         -= self::json_size( $lines );
 				$entry['path']   = $source['path'];
 				$entry['sha256'] = $file['sha256'];
 				$entry['lines']  = array( $source['start'], $source['end'] );
-				$entry['source'] = $file['lines'];
+				$entry['source'] = $lines;
 			}
 			$out[] = $entry;
 		}
@@ -420,6 +421,30 @@ final class Segurium_Cron_Reader {
 			'sha256' => $hashes[ $path ]['sha256'],
 			'lines'  => (string) substr( $out, 0, max( 0, $max ) ),
 		);
+	}
+
+	/**
+	 * The text, cut at its end until its JSON form fits the budget.
+	 *
+	 * @param string $text   Text.
+	 * @param int    $budget Most bytes of the JSON form, without the quotes.
+	 * @return string
+	 */
+	private static function fit( $text, $budget ) {
+		for ( $size = self::json_size( $text ); $size > $budget; $size = self::json_size( $text ) ) {
+			$text = (string) substr( $text, 0, max( 0, strlen( $text ) - ( $size - $budget ) ) );
+		}
+		return $text;
+	}
+
+	/**
+	 * Bytes of the text inside a document, without the quotes.
+	 *
+	 * @param string $text Text.
+	 * @return int
+	 */
+	private static function json_size( $text ) {
+		return strlen( self::encode( array( $text ) ) ) - 4;
 	}
 
 	/**

@@ -97,6 +97,9 @@ msgstr "暫時停用"
 msgid "Found better alternative"
 msgstr "找到更好的替代方案"
 
+msgid "Too expensive"
+msgstr "價格太高"
+
 msgid "No longer needed"
 msgstr "已經不需要"
 
@@ -1439,6 +1442,9 @@ msgstr "封鎖動作"
 msgid "Search countries…"
 msgstr "搜尋國家/地區…"
 
+msgid "Blocking the United States will most likely block the Google and Bing search crawlers. Your site may drop out of search results. US uptime monitors and payment services may stop working too."
+msgstr "封鎖美國很可能會一併封鎖 Google 和 Bing 的搜尋爬蟲。你的網站可能會從搜尋結果中消失。美國的運作時間監控服務和付款服務也可能停止運作。"
+
 msgid "High-Risk"
 msgstr "高風險"
 
@@ -1456,6 +1462,9 @@ msgstr "美洲"
 
 msgid "EU"
 msgstr "歐盟"
+
+msgid "United States"
+msgstr "美國"
 
 msgid "Allow only specific countries"
 msgstr "僅允許特定國家/地區"
@@ -3346,3 +3355,6 @@ msgstr "已略過"
 
 msgid "Cancelled"
 msgstr "已取消"
+
+msgid "plus VAT where it applies"
+msgstr "另加加值稅 (如適用)"

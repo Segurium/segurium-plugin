@@ -61,6 +61,7 @@ final class Segurium_Settings {
 		'segurium_iid_reregister_pending',
 		'segurium_iid_register_error',
 		'segurium_cloud_endpoint',
+		'segurium_cti_outbox_dropped',
 		'segurium_cti_consent',
 		'segurium_consent_source',
 		'segurium_consent_edition',
@@ -85,7 +86,11 @@ final class Segurium_Settings {
 		// Schema and storage bookkeeping.
 		'segurium_schema_versions',
 		'segurium_schema_fingerprint',
+		'segurium_schema_install_failures',
 		'segurium_data_file_token',
+		'segurium_encryption_key',
+		'segurium_salt_key_id',
+		'segurium_key_migration',
 
 		// Feed freshness stamps.
 		'segurium_geo_updated_at',
@@ -146,6 +151,7 @@ final class Segurium_Settings {
 		'segurium_migrated_577_purge_snapshot_blob',
 		'segurium_migrated_871_orphan_sweep',
 		'segurium_migrated_alerts_timezone',
+		'segurium_migrated_alerts_locale',
 		'segurium_cron_heal_failures',
 
 		// Dead keys earlier layouts wrote. Kept so an upgrade from any

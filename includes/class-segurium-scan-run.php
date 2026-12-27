@@ -428,7 +428,7 @@ final class Segurium_Scan_Run {
 	}
 
 	/**
-	 * Name the current phase on the lock. The 6-hour ceiling restarts.
+	 * Name the current phase on the lock. The phase limits restart.
 	 *
 	 * @return bool False when the lock write did not land.
 	 */
@@ -579,6 +579,27 @@ final class Segurium_Scan_Run {
 	 */
 	public function get_progress_snapshot() {
 		return $this->phase()->get_progress_snapshot();
+	}
+
+	/**
+	 * Fingerprint of the current phase's counters and progress: equal marks mean nothing moved.
+	 *
+	 * @return string '' when the progress cannot be read.
+	 */
+	public function progress_mark() {
+		$phase = $this->phase();
+		if ( null === $phase ) {
+			return '';
+		}
+		try {
+			$progress = (array) $phase->get_progress_snapshot();
+			unset( $progress['elapsed_secs'] );
+			$signals = method_exists( $phase, 'progress_signals' ) ? (array) $phase->progress_signals() : array();
+			return md5( (string) wp_json_encode( array( $this->phase_id(), (array) $phase->counters(), $progress, $signals ) ) );
+		} catch ( Throwable $e ) {
+			Segurium_Debug::log( '[segurium-scan-run] progress read failed: ' . $e->getMessage() );
+			return '';
+		}
 	}
 
 	/**

@@ -119,6 +119,35 @@ class Segurium_Storage {
 	}
 
 	/**
+	 * Daily cron: send one `schema_install_failed` message per refused table
+	 * install the cloud has not heard of. A send the outbox refuses, as it
+	 * does without consent, ends the pass, so one pass waits on the cloud once
+	 * at most.
+	 */
+	public static function report_schema_failures(): void {
+		try {
+			$failures = self::setting_get_array( Segurium_Storage_Tables::FAILURES_OPTION );
+			$sent     = false;
+			foreach ( $failures as $logical => $failure ) {
+				if ( ! is_array( $failure ) || ! empty( $failure['reported'] ) ) {
+					continue;
+				}
+				unset( $failure['reported'] );
+				if ( ! self::cti_send_message( 'schema_install_failed', array( 'table' => (string) $logical ) + $failure ) ) {
+					break;
+				}
+				$failures[ $logical ]['reported'] = true;
+				$sent                             = true;
+			}
+			if ( $sent ) {
+				self::setting_set( Segurium_Storage_Tables::FAILURES_OPTION, $failures );
+			}
+		} catch ( Throwable $e ) {
+			Segurium_Debug::log( '[segurium] schema_failure_report_failed: ' . $e->getMessage() );
+		}
+	}
+
+	/**
 	 * Reset the ensure_schema() idempotency guard. Tests only.
 	 */
 	public static function reset_schema_ensured(): void {
@@ -293,10 +322,11 @@ class Segurium_Storage {
 	/**
 	 * Delete every Segurium option. Used by uninstall.php.
 	 *
+	 * @param array<string> $keep Option names to leave in place.
 	 * @return int Number of options removed.
 	 */
-	public static function setting_delete_all(): int {
-		return Segurium_Storage_Settings::delete_all();
+	public static function setting_delete_all( array $keep = array() ): int {
+		return Segurium_Storage_Settings::delete_all( $keep );
 	}
 
 	// -- Layer 2: custom tables ---------------------------------------------
@@ -885,7 +915,13 @@ class Segurium_Storage {
 	 *                         transport / signature / unknown-verdict failure.
 	 */
 	public static function cti_fetch_cleanup_file( string $sha256, string $filename, int $ctime, string $content = '' ) {
-		return self::cleanup_bytes( self::cti_client()->clean( $sha256, $filename, $ctime, $content ) );
+		return self::cleanup_bytes(
+			self::cleanup_once_bound(
+				static function () use ( $sha256, $filename, $ctime, $content ) {
+					return self::cti_client()->clean( $sha256, $filename, $ctime, $content );
+				}
+			)
+		);
 	}
 
 	/**
@@ -898,7 +934,31 @@ class Segurium_Storage {
 	 *                        content means the item goes.
 	 */
 	public static function cti_fetch_cleanup_content( string $kind, string $locator, string $sha256 ) {
-		return self::cleanup_bytes( self::cti_client()->clean_content( $kind, $locator, $sha256 ) );
+		return self::cleanup_bytes(
+			self::cleanup_once_bound(
+				static function () use ( $kind, $locator, $sha256 ) {
+					return self::cti_client()->clean_content( $kind, $locator, $sha256 );
+				}
+			)
+		);
+	}
+
+	/**
+	 * Ask for a cleanup, and once more after a refusal that got a purchase bound.
+	 *
+	 * @param callable $ask Returns the client's cleanup answer.
+	 * @return array|WP_Error
+	 */
+	private static function cleanup_once_bound( callable $ask ) {
+		$answer = $ask();
+		if ( is_wp_error( $answer )
+			&& 'paywall_quota_exceeded' === $answer->get_error_code()
+			&& class_exists( 'Segurium_Pro_Transition' )
+			&& Segurium_Pro_Transition::instance()->bind_unconfirmed_purchase()
+		) {
+			$answer = $ask();
+		}
+		return $answer;
 	}
 
 	/**
@@ -1038,7 +1098,7 @@ class Segurium_Storage {
 	}
 
 	/**
-	 * Queue an asynchronous CTI message.
+	 * Send a CTI message through the outbox.
 	 *
 	 * @param string       $type    Message type.
 	 * @param string|array $payload JSON string or associative array.
@@ -1115,7 +1175,7 @@ class Segurium_Storage {
 
 	/**
 	 * Report a whole-component action (delete/restore/ignore/unignore) to CTI.
-	 * The call is non-blocking; invalid actions are dropped with an error_log
+	 * The call goes through the outbox; invalid actions are dropped with an error_log
 	 * note rather than thrown, so a bad caller can't break the admin UI.
 	 *
 	 * Required keys: component_type (plugin|theme|core), slug, version,
@@ -1137,7 +1197,7 @@ class Segurium_Storage {
 
 	/**
 	 * Push the site's full component inventory to CTI. Empty lists are
-	 * skipped (no point burning an HTTP round-trip). The call is non-blocking.
+	 * skipped (no point burning an HTTP round-trip). The call goes through the outbox.
 	 *
 	 * @param array $components Array of { component_type, slug, version, status }.
 	 * @return void

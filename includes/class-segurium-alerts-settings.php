@@ -6,9 +6,10 @@
  *   - enabled (bool, default false)
  *   - email   (string, default get_option('admin_email'))
  *
- * A separate option, segurium_migrated_alerts_timezone, marks the one-shot
- * snapshot that carries the site timezone to installs which opted in
- * before the field existed.
+ * Two separate options, segurium_migrated_alerts_timezone and
+ * segurium_migrated_alerts_locale, mark the one-shot snapshot that carries
+ * the site timezone and the full site locale to installs which opted in
+ * before the snapshot held them.
  *
  * A save that changes a value pushes one `settings_snapshot` with
  * `feature=alerts`, so the server-side mailer picks up the new contact
@@ -37,26 +38,40 @@ final class Segurium_Alerts_Settings {
 	const MIGRATION_FLAG_TIMEZONE = 'segurium_migrated_alerts_timezone';
 
 	/**
+	 * The same sentinel for the full site locale: an install that opted in
+	 * while the snapshot cut the locale to two letters stored `zh` for
+	 * `zh_TW`.
+	 */
+	const MIGRATION_FLAG_LOCALE = 'segurium_migrated_alerts_locale';
+
+	/**
 	 * Wire the one-shot timezone backfill. The settings writer owns the
 	 * snapshot a save produces.
 	 *
 	 * @return void
 	 */
 	public static function register_hooks() {
-		add_action( 'admin_init', array( __CLASS__, 'migrate_push_timezone' ) );
+		add_action( 'admin_init', array( __CLASS__, 'migrate_push_snapshot' ) );
 	}
 
 	/**
-	 * Deliver the timezone of an install that opted in before the field
-	 * existed, so it does not wait for the owner to change a setting.
+	 * Deliver the timezone and the full locale of an install that opted in
+	 * before the snapshot held them, so it does not wait for the owner to
+	 * change a setting. One snapshot serves every sentinel still unset.
 	 *
 	 * The capability check is not decoration: `segurium_2fa_*` are `nopriv`
 	 * actions, and admin-ajax fires `admin_init`.
 	 *
 	 * @return void
 	 */
-	public static function migrate_push_timezone() {
-		if ( (bool) Segurium_Storage::setting_get( self::MIGRATION_FLAG_TIMEZONE, false ) ) {
+	public static function migrate_push_snapshot() {
+		$owed = array();
+		foreach ( array( self::MIGRATION_FLAG_TIMEZONE, self::MIGRATION_FLAG_LOCALE ) as $flag ) {
+			if ( ! (bool) Segurium_Storage::setting_get( $flag, false ) ) {
+				$owed[] = $flag;
+			}
+		}
+		if ( ! $owed ) {
 			return;
 		}
 		if ( ! current_user_can( 'manage_options' ) ) {
@@ -68,7 +83,9 @@ final class Segurium_Alerts_Settings {
 		if ( self::get()['enabled'] ) {
 			self::push_to_cti();
 		}
-		Segurium_Storage::setting_set( self::MIGRATION_FLAG_TIMEZONE, 1 );
+		foreach ( $owed as $flag ) {
+			Segurium_Storage::setting_set( $flag, 1 );
+		}
 	}
 
 	/**
@@ -141,7 +158,7 @@ final class Segurium_Alerts_Settings {
 			'email'    => $email,
 			'opt_in'   => ! empty( $applied['enabled'] ),
 			'tier'     => self::current_tier(),
-			'locale'   => self::short_locale(),
+			'locale'   => self::site_locale(),
 			'timezone' => wp_timezone_string(),
 		);
 	}
@@ -185,16 +202,14 @@ final class Segurium_Alerts_Settings {
 	}
 
 	/**
-	 * Short ISO-639-1 locale string, e.g. `en` for `en_US`. Falls back to
-	 * `en` when WordPress hasn't reported a locale yet.
+	 * The site locale as WordPress names it, e.g. `zh_TW`. The alert mail
+	 * tells `zh_TW` from `zh_CN` by the full name. Falls back to `en` when
+	 * WordPress hasn't reported a locale yet.
 	 *
 	 * @return string
 	 */
-	private static function short_locale() {
+	public static function site_locale() {
 		$loc = (string) get_locale();
-		if ( '' === $loc ) {
-			return 'en';
-		}
-		return strtolower( substr( $loc, 0, 2 ) );
+		return '' === $loc ? 'en' : $loc;
 	}
 }

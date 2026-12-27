@@ -134,6 +134,7 @@ class Segurium_IID {
 		Segurium_Storage::setting_set( self::OPTION_TOKEN, sanitize_text_field( $body['iid'] ) );
 		Segurium_Storage::setting_delete( self::OPTION_REREGISTER_PENDING );
 		Segurium_Storage::setting_delete( self::OPTION_REGISTER_ERROR );
+		Segurium_CTI_Outbox::kick();
 		return true;
 	}
 
@@ -452,19 +453,11 @@ class Segurium_IID {
 			return null;
 		}
 		$tier = self::current_tier();
-		$loc  = (string) get_locale();
-		// Strip the variant suffix (e.g. `en_US` → `en`); CTI is English-only
-		// for MVP and the field is captured for forward compat.
-		if ( '' !== $loc ) {
-			$loc = strtolower( substr( $loc, 0, 2 ) );
-		} else {
-			$loc = 'en';
-		}
 		return array(
 			'admin_email'   => sanitize_email( $email ),
 			'alerts_opt_in' => $opt_in,
 			'tier'          => $tier,
-			'locale'        => $loc,
+			'locale'        => Segurium_Alerts_Settings::site_locale(),
 		);
 	}
 

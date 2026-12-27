@@ -21,7 +21,7 @@ class Segurium_2FA {
 	const OPTION_SETTINGS = 'segurium_settings_2fa';
 	const NONCE_ACTION    = 'segurium_2fa';
 
-	const USER_META_SECRET  = '_segurium_2fa_secret';
+	const USER_META_SECRET  = Segurium_2FA_Crypto::META_SECRET;
 	const USER_META_METHOD  = '_segurium_2fa_method';
 	const USER_META_BACKUP  = '_segurium_2fa_backup';
 	const USER_META_TRUSTED = '_segurium_2fa_trusted';
@@ -916,7 +916,13 @@ class Segurium_2FA {
 		if ( empty( $encrypted ) ) {
 			return false;
 		}
-		return Segurium_2FA_Crypto::decrypt( $encrypted );
+		$opened = Segurium_2FA_Crypto::open( $encrypted );
+		if ( false === $opened['secret'] ) {
+			Segurium_Debug::log( sprintf( '[segurium-2fa] SECRET_UNREADABLE user=%d reason=%s', (int) $user_id, $opened['reason'] ) );
+		} elseif ( $opened['legacy'] ) {
+			Segurium_2FA_Crypto::rekey( (int) $user_id, $encrypted, $opened['secret'] );
+		}
+		return $opened['secret'];
 	}
 
 	/**

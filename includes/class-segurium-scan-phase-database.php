@@ -36,13 +36,13 @@ final class Segurium_Scan_Phase_Database implements Segurium_Scan_Phase {
 			'kind'     => Segurium_Db_Script_Walk::KIND,
 			'walk'     => 'Segurium_Db_Script_Walk',
 			'cap'      => Segurium_Db_Script_Walk::CAP,
-			'max_body' => Segurium_Db_Script_Walk::MAX_SCRIPT_BYTES,
+			'max_body' => Segurium_Scanner::MAX_FILE_SIZE,
 		),
 		'script_sources' => array(
 			'kind'     => Segurium_Db_Script_Walk::KIND_SRC,
 			'walk_of'  => 'scripts',
 			'cap'      => Segurium_Db_Script_Walk::CAP,
-			'max_body' => Segurium_Db_Script_Walk::MAX_SCRIPT_BYTES,
+			'max_body' => Segurium_Scanner::MAX_FILE_SIZE,
 		),
 	);
 
@@ -151,7 +151,6 @@ final class Segurium_Scan_Phase_Database implements Segurium_Scan_Phase {
 		$on      = Segurium_Scan_Run::content_phase_enabled( self::ID );
 		$open    = null;
 		$walk    = null;
-		$kind    = '';
 		foreach ( $this->parts() as $name => $items ) {
 			$part_walk = isset( $this->readers[ $name ] ) ? $this->readers[ $name ] : null;
 			if ( ( ! $items->loaded() && ! $items->load() ) || ( null !== $part_walk && ! $part_walk->loaded() && ! $part_walk->load() ) ) {
@@ -168,7 +167,6 @@ final class Segurium_Scan_Phase_Database implements Segurium_Scan_Phase {
 			if ( null === $open && null === $items->ended() ) {
 				$open = $items;
 				$walk = $part_walk;
-				$kind = self::PARTS[ $name ]['kind'];
 			}
 		}
 
@@ -187,11 +185,7 @@ final class Segurium_Scan_Phase_Database implements Segurium_Scan_Phase {
 					'yield'     => true,
 				);
 			}
-			$reading = $open->reads_next();
 			$outcome = $open->step();
-			if ( null !== $walk && ( $reading || null !== $open->ended() ) && ! $open->reads_next() ) {
-				$walk->drop_bodies( $kind );
-			}
 			if ( null === $open->ended() ) {
 				return array(
 					'completed' => false,
@@ -459,15 +453,19 @@ final class Segurium_Scan_Phase_Database implements Segurium_Scan_Phase {
 				} elseif ( isset( $part['walk_of'] ) ) {
 					$this->readers[ $name ] = $this->walks[ $part['walk_of'] ];
 				}
+				$fetch = null;
 				if ( isset( $this->readers[ $name ] ) ) {
 					$walk   = $this->readers[ $name ];
 					$kind   = $part['kind'];
 					$reader = static function ( $cap ) use ( $walk, $kind ) {
 						return $walk->items( $cap, $kind );
 					};
+					$fetch  = static function ( array $shas ) use ( $walk, $kind ) {
+						return $walk->bodies( $shas, $kind );
+					};
 				}
 				$max_body             = isset( $part['max_body'] ) ? $part['max_body'] : Segurium_Content_Items::MAX_BODY_BYTES;
-				$this->parts[ $name ] = new Segurium_Content_Items( $this->run_id, $part['kind'], $reader, $part['cap'], $max_body );
+				$this->parts[ $name ] = new Segurium_Content_Items( $this->run_id, $part['kind'], $reader, $part['cap'], $max_body, $fetch );
 			}
 		}
 		return $this->parts;

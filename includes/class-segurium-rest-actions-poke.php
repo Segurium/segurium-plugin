@@ -122,7 +122,7 @@ final class Segurium_Rest_Actions_Poke {
 			return self::deny( 'segurium_actions_unauthorized', self::DENY_UNAUTHORIZED );
 		}
 
-		$sig_b64 = (string) $request->get_header( Segurium_CTI_Signature::HEADER_SIG );
+		$sig_b64 = (string) $request->get_header( Segurium_CTI_Signature::HEADER_SIG_V2 );
 		$ts_str  = (string) $request->get_header( Segurium_CTI_Signature::HEADER_TIMESTAMP );
 		$key_id  = (string) $request->get_header( Segurium_CTI_Signature::HEADER_KEY_ID );
 
@@ -130,7 +130,7 @@ final class Segurium_Rest_Actions_Poke {
 			return self::deny( 'segurium_actions_unauthorized', self::DENY_UNAUTHORIZED );
 		}
 
-		$verified = Segurium_CTI_Signature::verify_signature(
+		$verified = Segurium_CTI_Signature::verify_site_call(
 			$sig_b64,
 			$ts_str,
 			$key_id,

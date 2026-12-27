@@ -2550,6 +2550,10 @@ msgstr "Yalnızca belirli ülkelere izin ver"
 msgid "EU"
 msgstr "AB"
 
+#: includes/class-segurium.php:2299
+msgid "United States"
+msgstr "ABD"
+
 #: includes/class-segurium.php:1637
 msgid "Americas"
 msgstr "Amerika Kıtası"
@@ -2573,6 +2577,10 @@ msgstr "Yüksek Risk"
 #: includes/class-segurium.php:1648
 msgid "Search countries…"
 msgstr "Ülkelerde ara…"
+
+#: includes/class-segurium.php:2315
+msgid "Blocking the United States will most likely block the Google and Bing search crawlers. Your site may drop out of search results. US uptime monitors and payment services may stop working too."
+msgstr "ABD'yi engellemek büyük olasılıkla Google ve Bing arama botlarını da engeller. Siteniz arama sonuçlarından düşebilir. ABD merkezli çalışma süresi izleme ve ödeme hizmetleri de çalışmayı durdurabilir."
 
 #: includes/class-segurium.php:1654
 msgid "Block Action"
@@ -4874,6 +4882,9 @@ msgstr "Artık gerekli değil"
 msgid "Found better alternative"
 msgstr "Daha iyi bir alternatif buldum"
 
+msgid "Too expensive"
+msgstr "Çok pahalı"
+
 msgid "Temporary deactivation"
 msgstr "Geçici etkisizleştirme"
 
@@ -5212,3 +5223,6 @@ msgstr "Atlandı"
 
 msgid "Cancelled"
 msgstr "İptal edildi"
+
+msgid "plus VAT where it applies"
+msgstr "geçerli olduğu durumlarda artı KDV"

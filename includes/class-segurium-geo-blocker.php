@@ -91,22 +91,24 @@ class Segurium_Geo_Blocker {
 
 		// Exact match on the whole raw URI. A query string, PATH_INFO under
 		// another script, or a `//host` request line all fail, because the
-		// signature covers neither the site nor the URL.
+		// signature names the route but not the URL.
 		$home     = rtrim( (string) wp_parse_url( home_url(), PHP_URL_PATH ), '/' );
 		$prefix   = trim( rest_get_url_prefix(), '/' );
 		$expected = array();
+		$routes   = array();
 		foreach ( array( '', '/index.php' ) as $front ) {
 			foreach ( self::CTI_INBOUND_ROUTES as $route ) {
-				$uri        = $home . $front . '/' . $prefix . '/segurium/v1/' . $route;
-				$expected[] = $uri;
-				$expected[] = $uri . '/';
+				$uri = $home . $front . '/' . $prefix . '/segurium/v1/' . $route;
+				array_push( $expected, $uri, $uri . '/' );
+				array_push( $routes, $route, $route );
 			}
 		}
-		if ( ! isset( $_SERVER['REQUEST_URI'] ) || ! in_array( wp_unslash( $_SERVER['REQUEST_URI'] ), $expected, true ) ) {
+		$at = isset( $_SERVER['REQUEST_URI'] ) ? array_search( wp_unslash( $_SERVER['REQUEST_URI'] ), $expected, true ) : false;
+		if ( false === $at ) {
 			return false;
 		}
 
-		$sig    = isset( $_SERVER['HTTP_X_SEGURIUM_SIGNATURE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_SEGURIUM_SIGNATURE'] ) ) : '';
+		$sig    = isset( $_SERVER['HTTP_X_SEGURIUM_SIGNATURE_V2'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_SEGURIUM_SIGNATURE_V2'] ) ) : '';
 		$ts     = isset( $_SERVER['HTTP_X_SEGURIUM_SIGNATURE_TIMESTAMP'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_SEGURIUM_SIGNATURE_TIMESTAMP'] ) ) : '';
 		$key_id = isset( $_SERVER['HTTP_X_SEGURIUM_SIGNATURE_KEY_ID'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_SEGURIUM_SIGNATURE_KEY_ID'] ) ) : '';
 		if ( '' === $sig || '' === $ts || '' === $key_id ) {
@@ -118,7 +120,7 @@ class Segurium_Geo_Blocker {
 			$body = (string) file_get_contents( 'php://input' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- raw request body, not a remote URL
 		}
 
-		return Segurium_CTI_Signature::is_valid( $sig, $ts, $key_id, $body );
+		return Segurium_CTI_Signature::is_valid_site_call( $sig, $ts, $key_id, $body, $routes[ $at ] );
 	}
 
 	/**

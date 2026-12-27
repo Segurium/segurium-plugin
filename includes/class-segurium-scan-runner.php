@@ -973,7 +973,7 @@ final class Segurium_Scan_Runner {
 	 * When `Segurium_Scan_Runner::stop()` releases the lock, an in-flight
 	 * tick (executing on `shutdown` after the response was detached) can
 	 * read this and bail out of its current batch instead of running every
-	 * remaining `VERDICT_UNKNOWN` through `/v1/neo-ray`. Returns false for
+	 * remaining `VERDICT_UNKNOWN` through deep scan. Returns false for
 	 * an empty scan id so realtime/upload paths (which never acquire the
 	 * lock) keep treating cancellation as opt-in.
 	 *
@@ -2165,7 +2165,7 @@ final class Segurium_Scan_Runner {
 				return;
 			}
 		}
-		self::terminate( self::REASON_ABORTED_WATCHDOG_SWEEP, $scan_id, array(), $end_run );
+		self::terminate( self::REASON_ABORTED_WATCHDOG_SWEEP, $scan_id, array( 'watchdog' => Segurium_Scan_Lock::watchdog( $lock ) ), $end_run );
 	}
 
 	/**
@@ -2498,7 +2498,7 @@ final class Segurium_Scan_Runner {
 						'lock_max'  => Segurium_Scan_Lock::LOCK_MAX_AGE,
 					)
 				);
-				if ( ! self::fail_phase( $engine, self::REASON_ABORTED_WATCHDOG_SWEEP ) ) {
+				if ( ! self::fail_phase( $engine, self::REASON_ABORTED_WATCHDOG_SWEEP, array( 'watchdog' => Segurium_Scan_Lock::watchdog( $lock ) ) ) ) {
 					$tick_outcome = 'lock_age_abort';
 					return;
 				}
@@ -2569,6 +2569,21 @@ final class Segurium_Scan_Runner {
 				if ( ! self::fail_phase( $engine, self::REASON_ABORTED_STUCK_NO_PROGRESS ) ) {
 					$tick_outcome = 'attempt_abort';
 					return;
+				}
+			}
+
+			// Only a tick fails a phase for no progress: it alone reads the live counters. A
+			// killed tick writes nothing at its end, so the mark is compared here, at the entry.
+			$mark  = $engine->progress_mark();
+			$noted = '' === $mark ? null : Segurium_Scan_Lock::note_tick( $scan_id, $mark );
+			if ( null !== $noted ) {
+				$watchdog = Segurium_Scan_Lock::watchdog( $noted );
+				if ( Segurium_Scan_Lock::ABANDONED_NO_PROGRESS === $watchdog['rule'] ) {
+					self::debug( 'no_progress_abort', array( 'scan_id' => $scan_id ) + $watchdog );
+					if ( ! self::fail_phase( $engine, self::REASON_ABORTED_WATCHDOG_SWEEP, array( 'watchdog' => $watchdog ) ) ) {
+						$tick_outcome = 'no_progress_abort';
+						return;
+					}
 				}
 			}
 

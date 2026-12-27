@@ -731,6 +731,10 @@ msgstr "Už ho nepotrebujem"
 msgid "Found better alternative"
 msgstr "Našiel som lepšiu alternatívu"
 
+#: includes/class-segurium-deactivation-reason.php:401
+msgid "Too expensive"
+msgstr "Príliš drahý"
+
 #: includes/class-segurium-deactivation-reason.php:399
 msgid "Temporary deactivation"
 msgstr "Dočasná deaktivácia"
@@ -2964,6 +2968,10 @@ msgstr "Povoliť len vybrané krajiny"
 msgid "EU"
 msgstr "EÚ"
 
+#: includes/class-segurium.php:2299
+msgid "United States"
+msgstr "Spojené štáty"
+
 #: includes/class-segurium.php:2298
 msgid "Americas"
 msgstr "Amerika"
@@ -2987,6 +2995,10 @@ msgstr "Vysoké riziko"
 #: includes/class-segurium.php:2309
 msgid "Search countries…"
 msgstr "Hľadať krajiny…"
+
+#: includes/class-segurium.php:2315
+msgid "Blocking the United States will most likely block the Google and Bing search crawlers. Your site may drop out of search results. US uptime monitors and payment services may stop working too."
+msgstr "Zablokovaním Spojených štátov s najväčšou pravdepodobnosťou zablokujete aj vyhľadávacie roboty Google a Bing. Vaša webová stránka môže vypadnúť z výsledkov vyhľadávania. Fungovať môžu prestať aj americké služby na monitorovanie dostupnosti a platobné služby."
 
 #: includes/class-segurium.php:2315
 msgid "Block Action"
@@ -4857,3 +4869,6 @@ msgstr "Preskočené"
 
 msgid "Cancelled"
 msgstr "Zrušené"
+
+msgid "plus VAT where it applies"
+msgstr "plus DPH, ak sa uplatňuje"

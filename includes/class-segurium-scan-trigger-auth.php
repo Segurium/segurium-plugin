@@ -124,7 +124,7 @@ final class Segurium_Scan_Trigger_Auth {
 
 	/**
 	 * Try the CTI Ed25519 proof (mechanism VI). Delegates the crypto to
-	 * {@see Segurium_CTI_Signature::verify_signature()} over the raw
+	 * {@see Segurium_CTI_Signature::verify_site_call()} over the raw
 	 * request body, normalising any failure to a 401.
 	 *
 	 * @param WP_REST_Request|mixed $request Incoming request.
@@ -135,7 +135,7 @@ final class Segurium_Scan_Trigger_Auth {
 			return self::deny( 'segurium_scan_trigger_unauthorized', __( 'Scan trigger requires authentication.', 'segurium' ) );
 		}
 
-		$sig_b64 = (string) $request->get_header( Segurium_CTI_Signature::HEADER_SIG );
+		$sig_b64 = (string) $request->get_header( Segurium_CTI_Signature::HEADER_SIG_V2 );
 		$ts_str  = (string) $request->get_header( Segurium_CTI_Signature::HEADER_TIMESTAMP );
 		$key_id  = (string) $request->get_header( Segurium_CTI_Signature::HEADER_KEY_ID );
 
@@ -143,7 +143,7 @@ final class Segurium_Scan_Trigger_Auth {
 			return self::deny( 'segurium_scan_trigger_unauthorized', __( 'Scan trigger requires authentication.', 'segurium' ) );
 		}
 
-		$verified = Segurium_CTI_Signature::verify_signature(
+		$verified = Segurium_CTI_Signature::verify_site_call(
 			$sig_b64,
 			$ts_str,
 			$key_id,

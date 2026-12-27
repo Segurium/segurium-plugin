@@ -25,9 +25,8 @@ class Segurium {
 	 * Cron hook that reports a re-activation to CTI.
 	 *
 	 * Scheduled by {@see segurium_activate()} instead of sending inline:
-	 * `blocking => false` does not make wp_remote_post asynchronous, so an
-	 * inline send stalls activation for the connect timeout whenever the
-	 * site cannot reach CTI.
+	 * send_message waits for CTI's answer, so an inline send stalls
+	 * activation for the connect timeout whenever the site cannot reach CTI.
 	 */
 	const ACTIVATED_PING_CRON_HOOK = 'segurium_plugin_activated_ping';
 
@@ -132,6 +131,7 @@ class Segurium {
 		Segurium_Trusted_Proxies::schedule();
 		add_action( self::IID_REGISTER_CRON_HOOK, array( 'Segurium_IID', 'maybe_register' ) );
 		add_action( self::ACTIVATED_PING_CRON_HOOK, array( __CLASS__, 'send_activated_ping' ) );
+		add_action( Segurium_CTI_Outbox::CRON_HOOK, array( 'Segurium_CTI_Outbox', 'drain' ) );
 		// Drain the deferred re-register flag set by the CTI
 		// 409 `re_register` short-circuit. admin_init runs on every admin
 		// page load — the first one after a clone-bounce re-registers and
@@ -342,6 +342,7 @@ class Segurium {
 
 			// Quota-wall CTA impressions and clicks.
 			Segurium_Paywall_Telemetry::AJAX_ACTION      => array( $paywall, $mo, array( 'Segurium_Paywall_Telemetry', 'ajax_paywall_cta' ) ),
+			Segurium_Checkout_Telemetry::AJAX_ACTION     => array( $paywall, $mo, array( 'Segurium_Checkout_Telemetry', 'ajax_plans_tab_button' ) ),
 
 			// Exit reason picked on the Deactivate link.
 			Segurium_Deactivation_Reason::AJAX_ACTION    => array( $deact, $mo, array( 'Segurium_Deactivation_Reason', 'ajax_deactivation_reason' ) ),
@@ -992,10 +993,10 @@ class Segurium {
 					// pricing page whenever the SDK yields nothing, so the
 					// modal always has somewhere to send the user.
 					'upgradeUrl'     => class_exists( 'Segurium_Entitlements' )
-						? Segurium_Entitlements::instance()->upgrade_url()
+						? Segurium_Entitlements::instance()->checkout_url()
 						: '',
 					'upgradeOffsite' => class_exists( 'Segurium_Entitlements' )
-						&& Segurium_Entitlements::is_offsite_url( Segurium_Entitlements::instance()->upgrade_url() ),
+						&& Segurium_Entitlements::is_offsite_url( Segurium_Entitlements::instance()->checkout_url() ),
 					// Seeds renderQuotaReadout()'s at-limit card decision so the
 					// first JS repaint agrees with the server pre-render instead
 					// of collapsing the card until the scanner list lands. Pro
@@ -1195,6 +1196,8 @@ class Segurium {
 						'quotaReadoutUpgradeCta'  => __( 'Upgrade to Pro', 'segurium' ),
 						'perYearPerSite'          => __( '/year per site', 'segurium' ),
 						'moneyBackGuarantee'      => __( '14-day money-back guarantee.', 'segurium' ),
+						/* translators: tax note on a line of its own under the Pro price. VAT is value-added tax. */
+						'plusVat'                 => __( 'plus VAT where it applies', 'segurium' ),
 						'proBadge'                => __( 'Pro', 'segurium' ),
 						'intDiff'                 => __( 'Diff', 'segurium' ),
 						'intDelisted'             => __( 'Delisted from official WordPress.org', 'segurium' ),
@@ -1807,7 +1810,7 @@ class Segurium {
 		// the JS refresh on tab activation does not flip the CTA in or out.
 		if ( $with_cta && $used >= $limit ) {
 			$upgrade_url = class_exists( 'Segurium_Entitlements' )
-				? Segurium_Entitlements::instance()->upgrade_url()
+				? Segurium_Entitlements::instance()->checkout_url()
 				: '';
 			if ( '' !== $upgrade_url ) {
 				$threats = $this->outstanding_threat_count();
@@ -1878,6 +1881,7 @@ class Segurium {
 					. esc_html__( 'Upgrade to Pro', 'segurium' )
 				. '</a>'
 			. '</p>'
+			. '<p class="segurium-quota-card__vat">' . esc_html__( 'plus VAT where it applies', 'segurium' ) . '</p>'
 			. '<p class="segurium-quota-card__guarantee">' . esc_html__( '14-day money-back guarantee.', 'segurium' ) . '</p>'
 			. '</div>';
 	}
@@ -2292,6 +2296,7 @@ class Segurium {
 									<label id="segurium-geo-countries-label"><strong><?php esc_html_e( 'Blocked Countries', 'segurium' ); ?></strong></label>
 									<div class="segurium-geo-regions">
 										<button type="button" class="segurium-geo-region-btn" data-region="eu"><?php esc_html_e( 'EU', 'segurium' ); ?></button>
+										<button type="button" class="segurium-geo-region-btn" data-region="us"><?php esc_html_e( 'United States', 'segurium' ); ?></button>
 										<button type="button" class="segurium-geo-region-btn" data-region="americas"><?php esc_html_e( 'Americas', 'segurium' ); ?></button>
 										<button type="button" class="segurium-geo-region-btn" data-region="asia_pacific"><?php esc_html_e( 'Asia-Pacific', 'segurium' ); ?></button>
 										<button type="button" class="segurium-geo-region-btn" data-region="africa"><?php esc_html_e( 'Africa', 'segurium' ); ?></button>
@@ -2307,6 +2312,7 @@ class Segurium {
 											<div id="segurium-geo-country-dropdown" class="segurium-geo-dropdown" style="display:none;"></div>
 										</div>
 									</div>
+									<p id="segurium-geo-us-warning" class="segurium-is-warning" role="status" style="display:none;"><?php esc_html_e( 'Blocking the United States will most likely block the Google and Bing search crawlers. Your site may drop out of search results. US uptime monitors and payment services may stop working too.', 'segurium' ); ?></p>
 								</div>
 								<div class="segurium-setting-row">
 									<label for="segurium-geo-block-action"><strong><?php esc_html_e( 'Block Action', 'segurium' ); ?></strong></label>
@@ -3221,6 +3227,7 @@ class Segurium {
 										<p class="segurium-plan__price">
 											<span class="segurium-plan__amount"><?php echo esc_html( Segurium_Entitlements::PRO_PRICE ); ?></span>
 											<span class="segurium-plan__unit"><?php esc_html_e( '/year per site', 'segurium' ); ?></span>
+											<span class="segurium-plan__vat"><?php esc_html_e( 'plus VAT where it applies', 'segurium' ); ?></span>
 										</p>
 										<ul class="segurium-plan__bullets" role="list">
 											<?php foreach ( $pro_bullets as $bullet ) : ?>

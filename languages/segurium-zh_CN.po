@@ -2407,6 +2407,10 @@ msgstr "仅允许特定国家/地区"
 msgid "EU"
 msgstr "欧盟"
 
+#: includes/class-segurium.php:2299
+msgid "United States"
+msgstr "美国"
+
 #: includes/class-segurium.php:1637
 msgid "Americas"
 msgstr "美洲"
@@ -2430,6 +2434,10 @@ msgstr "高风险"
 #: includes/class-segurium.php:1648
 msgid "Search countries…"
 msgstr "搜索国家/地区…"
+
+#: includes/class-segurium.php:2315
+msgid "Blocking the United States will most likely block the Google and Bing search crawlers. Your site may drop out of search results. US uptime monitors and payment services may stop working too."
+msgstr "封锁美国很可能会同时封锁 Google 和 Bing 的搜索爬虫。您的站点可能会从搜索结果中消失。美国的正常运行时间监控服务和支付服务也可能停止工作。"
 
 #: includes/class-segurium.php:1654
 msgid "Block Action"
@@ -4526,6 +4534,9 @@ msgstr "不再需要"
 msgid "Found better alternative"
 msgstr "找到了更好的替代方案"
 
+msgid "Too expensive"
+msgstr "价格太高"
+
 msgid "Temporary deactivation"
 msgstr "临时停用"
 
@@ -4844,3 +4855,6 @@ msgstr "已跳过"
 
 msgid "Cancelled"
 msgstr "已取消"
+
+msgid "plus VAT where it applies"
+msgstr "另加增值税（如适用）"

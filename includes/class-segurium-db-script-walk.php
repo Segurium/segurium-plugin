@@ -12,25 +12,30 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Reads six table fields by primary key in pages, one page per step, keeps
  * each distinct script once by hash and every place it was found, then
- * hands the scripts to the item pipeline as its reader.
+ * hands the scripts to the item pipeline as its reader. The pipeline gets
+ * hashes; the bytes of a script are read again from its places at upload.
  */
 final class Segurium_Db_Script_Walk {
 
-	const KIND             = 'db_js';
-	const KIND_SRC         = 'db_js_src';
-	const CAP              = 2000;
-	const MAX_SCRIPT_BYTES = 262144;
-	const MAX_FIELD_BYTES  = 4194304;
-	const MAX_TRACKED      = 10000;
-	const MAX_LISTED       = 20;
-	const PAGE_ROWS        = 1000;
-	const PAGE_MIN         = 100;
-	const PAGE_MAX         = 20000;
-	const PAGE_TARGET_SEC  = 1.0;
-	const PAGE_CUT_SEC     = 2.0;
-	const FETCH_ROWS       = 100;
-	const OVER_PREFIX      = 16;
-	const RETRY_GAPS_SEC   = array( 15, 45 );
+	const KIND            = 'db_js';
+	const KIND_SRC        = 'db_js_src';
+	const CAP             = 2000;
+	const BATCH_BYTES     = 4194304;
+	const MAX_TRACKED     = 10000;
+	const MAX_LISTED      = 20;
+	const PAGE_ROWS       = 1000;
+	const PAGE_MIN        = 100;
+	const PAGE_MAX        = 20000;
+	const PAGE_TARGET_SEC = 1.0;
+	const PAGE_CUT_SEC    = 2.0;
+	const FETCH_ROWS      = 100;
+	const OVER_PREFIX     = 16;
+	const RETRY_GAPS_SEC  = array( 15, 45 );
+
+	// Measured at 10.0 per field byte: a serialized string inside a serialized option that holds one entity-encoded script of its size.
+	const MEMORY_FACTOR = 11;
+	// Room in the packet for the other columns of the row.
+	const PACKET_MARGIN = 65536;
 
 	const KV_PREFIX  = 'script_walk:';
 	const PLACES     = 'places.jsonl';
@@ -39,16 +44,14 @@ final class Segurium_Db_Script_Walk {
 
 	const KEYS = array(
 		self::KIND     => array(
-			'kept'        => 'scripts',
-			'over_cap'    => 'over',
-			'untracked'   => 'untracked',
-			'body_prefix' => '',
+			'kept'      => 'scripts',
+			'over_cap'  => 'over',
+			'untracked' => 'untracked',
 		),
 		self::KIND_SRC => array(
-			'kept'        => 'sources',
-			'over_cap'    => 'over_src',
-			'untracked'   => 'untracked_src',
-			'body_prefix' => 'src-',
+			'kept'      => 'sources',
+			'over_cap'  => 'over_src',
+			'untracked' => 'untracked_src',
 		),
 	);
 
@@ -60,37 +63,37 @@ final class Segurium_Db_Script_Walk {
 		'posts'        => array(
 			'key'    => 'ID',
 			'fields' => array( 'post_content' ),
-			'decode' => false,
+			'forms'  => array( Segurium_Script_Extractor::BASE64 ),
 			'core'   => true,
 		),
 		'postmeta'     => array(
 			'key'    => 'meta_id',
 			'fields' => array( 'meta_value' ),
-			'decode' => true,
+			'forms'  => array( Segurium_Script_Extractor::JSON, Segurium_Script_Extractor::ESCAPE, Segurium_Script_Extractor::ENTITY, Segurium_Script_Extractor::URL, Segurium_Script_Extractor::BASE64 ),
 			'core'   => true,
 		),
 		'options'      => array(
 			'key'    => 'option_id',
 			'fields' => array( 'option_value' ),
-			'decode' => true,
+			'forms'  => array( Segurium_Script_Extractor::JSON, Segurium_Script_Extractor::ESCAPE, Segurium_Script_Extractor::ENTITY, Segurium_Script_Extractor::URL, Segurium_Script_Extractor::BASE64 ),
 			'core'   => true,
 		),
 		'comments'     => array(
 			'key'    => 'comment_ID',
 			'fields' => array( 'comment_content', 'comment_author_email' ),
-			'decode' => false,
+			'forms'  => array( Segurium_Script_Extractor::BASE64 ),
 			'core'   => true,
 		),
 		'hfcm_scripts' => array(
 			'key'    => 'script_id',
 			'fields' => array( 'snippet' ),
-			'decode' => false,
+			'forms'  => array( Segurium_Script_Extractor::BASE64 ),
 			'core'   => false,
 		),
 		'snippets'     => array(
 			'key'    => 'id',
 			'fields' => array( 'code' ),
-			'decode' => false,
+			'forms'  => array( Segurium_Script_Extractor::ESCAPE, Segurium_Script_Extractor::ENTITY, Segurium_Script_Extractor::URL, Segurium_Script_Extractor::BASE64 ),
 			'core'   => false,
 		),
 	);
@@ -270,10 +273,15 @@ final class Segurium_Db_Script_Walk {
 	 *
 	 * @param int    $cap  Most items the pipeline takes.
 	 * @param string $kind KIND or KIND_SRC.
-	 * @return Generator Yields `{locator, body}`, `{locator, sha256, size}` or null.
+	 * @return Generator Yields `{locator, sha256, size}` or null.
 	 */
 	public function items( $cap, $kind = self::KIND ) {
 		if ( ( null === $this->state && ! $this->load() ) || ! isset( self::KEYS[ $kind ] ) ) {
+			return;
+		}
+		if ( ! $this->workspace_valid() ) {
+			$this->fail( Segurium_Content_Items::FAIL_STORAGE );
+			$this->save();
 			return;
 		}
 		$map    = self::KEYS[ $kind ]['kept'];
@@ -285,55 +293,100 @@ final class Segurium_Db_Script_Walk {
 			}
 		}
 		$taken = 0;
-		$lost  = false;
 		foreach ( $this->state[ $map ] as $sha => $script ) {
-			$sha     = (string) $sha;
-			$locator = self::locator( isset( $listed[ $sha ] ) ? $listed[ $sha ] : array(), (int) $script[1] );
+			$sha = (string) $sha;
 			if ( ++$taken > $cap ) {
 				yield null;
-			} elseif ( (int) $script[0] > self::MAX_SCRIPT_BYTES ) {
-				yield array(
-					'locator' => $locator,
-					'sha256'  => $sha,
-					'size'    => (int) $script[0],
-				);
-			} else {
-				$body = $this->workspace_valid() ? Segurium_Storage::tmp_read( $this->state['workspace'], self::KEYS[ $kind ]['body_prefix'] . $sha ) : null;
-				if ( null === $body || hash( 'sha256', $body ) !== $sha ) {
-					$lost = true;
-					continue;
-				}
-				yield array(
-					'locator' => $locator,
-					'body'    => $body,
-				);
+				continue;
 			}
+			yield array(
+				'locator' => self::locator( isset( $listed[ $sha ] ) ? $listed[ $sha ] : array(), (int) $script[1] ),
+				'sha256'  => $sha,
+				'size'    => (int) $script[0],
+			);
 		}
 		for ( $left = count( $this->state[ self::KEYS[ $kind ]['over_cap'] ] ) + (int) $this->state[ self::KEYS[ $kind ]['untracked'] ]; $left > 0; $left-- ) {
 			yield null;
 		}
-		if ( $lost ) {
-			$this->fail( Segurium_Content_Items::FAIL_STORAGE );
-			$this->save();
-		}
 	}
 
 	/**
-	 * Remove the stored scripts of one kind once its pipeline holds its own copies. The places stay.
+	 * The bytes of scripts of one kind as their fields hold them now. Each
+	 * script is read again at its first places, MAX_LISTED at most, and each
+	 * field once.
 	 *
-	 * @param string $kind KIND or KIND_SRC.
-	 * @return void
+	 * @param string[] $shas SHA-256 of the scripts.
+	 * @param string   $kind KIND or KIND_SRC.
+	 * @return array<string,string|WP_Error> By SHA-256: the bytes, or the error of the last read
+	 *         that failed. A script no field holds any more is absent.
 	 */
-	public function drop_bodies( $kind = self::KIND ) {
-		if ( ( null === $this->state && ! $this->load() ) || ! $this->workspace_valid() || ! isset( self::KEYS[ $kind ] ) ) {
-			return;
+	public function bodies( array $shas, $kind = self::KIND ) {
+		if ( ( null === $this->state && ! $this->load() ) || ! isset( self::KEYS[ $kind ] ) ) {
+			return array();
 		}
-		foreach ( array_keys( $this->state[ self::KEYS[ $kind ]['kept'] ] ) as $sha ) {
-			$path = $this->state['workspace'] . '/' . self::KEYS[ $kind ]['body_prefix'] . $sha;
-			if ( is_file( $path ) ) {
-				Segurium_Fs::delete( $path );
+		$want  = array_fill_keys( array_map( 'strval', $shas ), true );
+		$out   = array();
+		$tries = array();
+		$read  = array();
+		foreach ( $this->places( $kind ) as $place ) {
+			$sha = $place[0];
+			if ( ! isset( $want[ $sha ] ) || ( isset( $out[ $sha ] ) && is_string( $out[ $sha ] ) ) ) {
+				continue;
+			}
+			$field_id = $place[1] . ':' . $place[2] . ':' . $place[3];
+			if ( isset( $read[ $field_id ] ) ) {
+				if ( is_wp_error( $read[ $field_id ] ) ) {
+					$out[ $sha ] = $read[ $field_id ];
+				}
+				continue;
+			}
+			$tries[ $sha ] = isset( $tries[ $sha ] ) ? $tries[ $sha ] + 1 : 1;
+			if ( $tries[ $sha ] > self::MAX_LISTED ) {
+				continue;
+			}
+			$spot              = Segurium_Db_Script_Finding::place( $place[1], $place[2], $place[3], $place[5] );
+			$field             = null === $spot ? null : Segurium_Db_Script_Finding::read( $spot );
+			$read[ $field_id ] = is_wp_error( $field ) ? $field : true;
+			if ( is_wp_error( $field ) ) {
+				$out[ $sha ] = $field;
+				continue;
+			}
+			if ( null === $field ) {
+				continue;
+			}
+			$found = Segurium_Script_Extractor::field( $field['value'], $spot['forms'] )[ self::KEYS[ $kind ]['kept'] ];
+			$out   = array_intersect_key( $found, $want ) + $out;
+			if ( count( array_filter( $out, 'is_string' ) ) === count( $want ) ) {
+				break;
 			}
 		}
+		return $out;
+	}
+
+	/**
+	 * Largest field the walk and the cleanup read: the file size limit, the
+	 * packet limit of the database server, and the memory this request has
+	 * left for a field and the copies the extractor makes of it.
+	 *
+	 * @return int
+	 */
+	public static function field_cap() {
+		global $wpdb;
+		static $packet = null;
+		if ( null === $packet ) {
+			$packet = (int) $wpdb->get_var( 'SELECT @@max_allowed_packet' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- asks the server, reads no table.
+			if ( $packet <= self::PACKET_MARGIN ) {
+				Segurium_Debug::log( sprintf( '[segurium-db-scripts] max_allowed_packet unread (%d): fields up to %d bytes', $packet, self::BATCH_BYTES ) );
+				$packet = self::BATCH_BYTES + self::PACKET_MARGIN;
+			}
+		}
+		$cap   = min( Segurium_Scanner::MAX_FILE_SIZE, $packet - self::PACKET_MARGIN );
+		$limit = Segurium_Async_Scan_Submitter::memory_limit_bytes();
+		if ( $limit > 0 ) {
+			gc_mem_caches();
+			$cap = min( $cap, intdiv( $limit - memory_get_usage( true ) - Segurium_Async_Scan_Submitter::MEMORY_RESERVE_BYTES, self::MEMORY_FACTOR ) );
+		}
+		return max( 0, $cap );
 	}
 
 	/**
@@ -441,6 +494,7 @@ final class Segurium_Db_Script_Walk {
 			}
 
 			$started = microtime( true );
+			$cap     = self::field_cap();
 			$keys    = $wpdb->get_col( $wpdb->prepare( 'SELECT %i FROM %i WHERE %i > %d ORDER BY %i LIMIT %d', $spec['key'], $table, $spec['key'], (int) $walk['after'], $spec['key'], (int) $walk['page'] ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- a walk of the table, each page read once.
 			if ( '' !== $wpdb->last_error ) {
 				return $this->read_failed( $name, $before, $wpdb->last_error );
@@ -458,7 +512,7 @@ final class Segurium_Db_Script_Walk {
 			$lines = '';
 			if ( ! empty( $keys ) ) {
 				$upper  = (int) end( $keys );
-				$filter = $this->filter( $spec, $walk['binary'] );
+				$filter = $this->filter( $spec, $walk['binary'], $cap );
 				$args   = array_merge( array( $spec['key'] ), $filter['size_args'], array( $table, $spec['key'], (int) $walk['after'], $spec['key'], $upper ), $filter['args'], array( $spec['key'] ) );
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, PluginCheck.Security.DirectDB.UnescapedDBParameter -- the filter holds placeholders only, one OR term per field, its identifiers come from TABLES.
 				$found = $wpdb->get_results( $wpdb->prepare( 'SELECT %i AS k, ' . $filter['size'] . ' AS n FROM %i WHERE %i > %d AND %i <= %d AND (' . $filter['sql'] . ') ORDER BY %i', $args ), ARRAY_A );
@@ -467,7 +521,7 @@ final class Segurium_Db_Script_Walk {
 				}
 				$taken = 0;
 				foreach ( self::batches( (array) $found ) as $batch ) {
-					$read = $this->fetch( $name, $table, $batch );
+					$read = $this->fetch( $name, $table, $batch, $cap );
 					if ( false === $read ) {
 						return $this->read_failed( $name, $before, $wpdb->last_error );
 					}
@@ -553,7 +607,7 @@ final class Segurium_Db_Script_Walk {
 	}
 
 	/**
-	 * Candidate rows in groups of at most FETCH_ROWS rows and MAX_FIELD_BYTES of values.
+	 * Candidate rows in groups of at most FETCH_ROWS rows and BATCH_BYTES of values.
 	 *
 	 * @param array $found Rows `{k, n}`: primary key and the bytes of the fields read.
 	 * @return array<int,int[]>
@@ -564,7 +618,7 @@ final class Segurium_Db_Script_Walk {
 		$bytes   = 0;
 		foreach ( $found as $row ) {
 			$size = (int) $row['n'];
-			if ( ! empty( $batch ) && ( count( $batch ) >= self::FETCH_ROWS || $bytes + $size > self::MAX_FIELD_BYTES ) ) {
+			if ( ! empty( $batch ) && ( count( $batch ) >= self::FETCH_ROWS || $bytes + $size > self::BATCH_BYTES ) ) {
 				$batches[] = $batch;
 				$batch     = array();
 				$bytes     = 0;
@@ -584,14 +638,15 @@ final class Segurium_Db_Script_Walk {
 	 * @param string $name  Table name without the prefix.
 	 * @param string $table Table name.
 	 * @param int[]  $keys  Primary keys.
+	 * @param int    $cap   Largest field read, {@see field_cap()}.
 	 * @return string|false The place lines of the rows, false when the read failed.
 	 */
-	private function fetch( $name, $table, array $keys ) {
+	private function fetch( $name, $table, array $keys, $cap ) {
 		global $wpdb;
 		$spec = self::TABLES[ $name ];
 		$args = array( $spec['key'] );
 		foreach ( $spec['fields'] as $index => $field ) {
-			array_push( $args, $field, 'n' . $index, $field, self::MAX_FIELD_BYTES, $field, 'v' . $index );
+			array_push( $args, $field, 'n' . $index, $field, $cap, $field, 'v' . $index );
 		}
 		$args = array_merge( $args, array( $table, $spec['key'] ), $keys, array( $spec['key'] ) );
 		if ( 'options' === $name ) {
@@ -606,10 +661,10 @@ final class Segurium_Db_Script_Walk {
 		foreach ( (array) $rows as $row ) {
 			foreach ( $spec['fields'] as $index => $field ) {
 				if ( null === $row[ 'v' . $index ] ) {
-					$this->state['over_limit'] += (int) $row[ 'n' . $index ] > self::MAX_FIELD_BYTES ? 1 : 0;
+					$this->state['over_limit'] += (int) $row[ 'n' . $index ] > $cap ? 1 : 0;
 					continue;
 				}
-				$found = Segurium_Script_Extractor::field( $row[ 'v' . $index ], $spec['decode'] );
+				$found = Segurium_Script_Extractor::field( $row[ 'v' . $index ], $spec['forms'] );
 				foreach ( self::KEYS as $kind => $keys ) {
 					foreach ( $found[ $keys['kept'] ] as $sha => $identity ) {
 						$place  = array( (string) $sha, $name, (int) $row['k'], $field, $found['encoding'], isset( $row['name'] ) ? (string) $row['name'] : '' );
@@ -653,11 +708,7 @@ final class Segurium_Db_Script_Walk {
 			}
 			return '';
 		}
-		$size = strlen( $identity );
-		if ( $size <= self::MAX_SCRIPT_BYTES && ! Segurium_Storage::tmp_write( $this->state['workspace'], $keys['body_prefix'] . $sha, $identity ) ) {
-			$this->fail( Segurium_Content_Items::FAIL_STORAGE );
-		}
-		$this->state[ $map ][ $sha ] = array( $size, 1 );
+		$this->state[ $map ][ $sha ] = array( strlen( $identity ), 1 );
 		return self::line( $place );
 	}
 
@@ -677,9 +728,10 @@ final class Segurium_Db_Script_Walk {
 	 *
 	 * @param array    $spec   Entry of TABLES.
 	 * @param string[] $binary Fields whose collation tells case apart.
+	 * @param int      $cap    Largest field read, {@see field_cap()}.
 	 * @return array{sql:string,args:array,size:string,size_args:array}
 	 */
-	private function filter( array $spec, array $binary ) {
+	private function filter( array $spec, array $binary, $cap ) {
 		global $wpdb;
 		$like  = '%' . $wpdb->esc_like( '<script' ) . '%';
 		$terms = array();
@@ -687,14 +739,16 @@ final class Segurium_Db_Script_Walk {
 		$sizes = array();
 		$bytes = array();
 		foreach ( $spec['fields'] as $field ) {
-			$terms[] = in_array( $field, $binary, true ) ? 'CONVERT(%i USING latin1) LIKE %s' : '%i LIKE %s';
-			array_push( $args, $field, $like );
-			if ( $spec['decode'] && ! empty( $this->state['base64'] ) ) {
+			foreach ( array_merge( array( '<script' ), Segurium_Script_Extractor::marks( $spec['forms'] ) ) as $mark ) {
+				$terms[] = in_array( $field, $binary, true ) ? 'CONVERT(%i USING latin1) LIKE %s' : '%i LIKE %s';
+				array_push( $args, $field, '%' . $wpdb->esc_like( $mark ) . '%' );
+			}
+			if ( in_array( Segurium_Script_Extractor::BASE64, $spec['forms'], true ) && ! empty( $this->state['base64'] ) ) {
 				$terms[] = 'CONVERT(FROM_BASE64(%i) USING latin1) LIKE %s';
 				array_push( $args, $field, $like );
 			}
 			$sizes[] = 'IF(LENGTH(%i) > %d, 0, LENGTH(%i))';
-			array_push( $bytes, $field, self::MAX_FIELD_BYTES, $field );
+			array_push( $bytes, $field, $cap, $field );
 		}
 		return array(
 			'sql'       => implode( ' OR ', $terms ),

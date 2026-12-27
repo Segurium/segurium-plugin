@@ -34,6 +34,13 @@ class Segurium_CTI_Client {
 	 */
 	const OPTION_NEO_RAY_GZIP = 'segurium_use_content_encoding_gzip';
 
+	/**
+	 * Bytes of a file body the compressor takes per call. zlib sizes its
+	 * output buffer at 1.015 times the input: at this slice the buffer
+	 * takes 72 pages, and seven of them fill one 2 MiB allocator chunk.
+	 */
+	const SUBMIT_SLICE_BYTES = 290000;
+
 	const BASE_URL                      = 'https://cti.segurium.com:8901';
 	const ENDPOINT                      = 'https://cti.segurium.com:8901/v1/inspect';
 	const SCAN_SUBMIT_ENDPOINT          = 'https://cti.segurium.com:8901/v1/scan/submit';
@@ -806,10 +813,95 @@ class Segurium_CTI_Client {
 	}
 
 	/**
+	 * The multipart submit request as strings in wire order. No string
+	 * is joined to a file body: the join makes a full-size temporary copy.
+	 *
+	 * @param string  $boundary Multipart boundary.
+	 * @param string  $meta_str JSON of the meta part.
+	 * @param array[] $files    `{sha256, body}` per file.
+	 * @param int     $slice    Longest piece of a file body, in bytes.
+	 * @return Generator
+	 */
+	private function submit_pieces( $boundary, $meta_str, array $files, $slice ) {
+		yield '--' . $boundary . "\r\n"
+			. "Content-Disposition: form-data; name=\"meta\"\r\n"
+			. "Content-Type: application/json\r\n\r\n"
+			. $meta_str . "\r\n";
+		foreach ( $files as $f ) {
+			yield '--' . $boundary . "\r\n"
+				. 'Content-Disposition: form-data; name="' . $f['sha256'] . "\"\r\n"
+				. "Content-Type: application/octet-stream\r\n\r\n";
+			$length = strlen( $f['body'] );
+			if ( $length <= $slice ) {
+				yield $f['body'];
+			} else {
+				for ( $offset = 0; $offset < $length; $offset += $slice ) {
+					yield substr( $f['body'], $offset, $slice );
+				}
+			}
+			yield "\r\n";
+		}
+		yield '--' . $boundary . "--\r\n";
+	}
+
+	/**
+	 * Gzip a sequence of strings into one stream, when that is smaller.
+	 *
+	 * Collected in segments: the allocator moves one string that grows to
+	 * the stream's size, old and new copy alive together. Local segments:
+	 * the optimizer drops a release in the caller as a dead store.
+	 *
+	 * @param iterable $pieces   Strings in wire order.
+	 * @param int      $raw_size Their total length in bytes.
+	 * @return string The gzip stream, or '' when the plain request has to go out.
+	 */
+	private function gzip_pieces( $pieces, $raw_size ) {
+		if ( ! function_exists( 'deflate_init' ) ) {
+			return '';
+		}
+		$deflate = deflate_init( ZLIB_ENCODING_GZIP, array( 'level' => 6 ) );
+		if ( false === $deflate ) {
+			return '';
+		}
+		$segments = array();
+		$open     = '';
+		$size     = 0;
+		foreach ( $pieces as $piece ) {
+			$out = deflate_add( $deflate, $piece, ZLIB_NO_FLUSH );
+			if ( false === $out ) {
+				return '';
+			}
+			$size += strlen( $out );
+			$open .= $out;
+			if ( strlen( $open ) >= self::SUBMIT_SLICE_BYTES ) {
+				$segments[] = $open;
+				$open       = '';
+			}
+		}
+		$out = deflate_add( $deflate, '', ZLIB_FINISH );
+		if ( false === $out ) {
+			return '';
+		}
+		$size += strlen( $out );
+		if ( $size >= $raw_size ) {
+			return '';
+		}
+		// The join holds the segments and the stream at once. Past half
+		// the plain size that costs more than the plain request, so a
+		// join free memory cannot hold gives way to it.
+		$limit = Segurium_Async_Scan_Submitter::memory_limit_bytes();
+		$spare = $limit - memory_get_usage( true ) - Segurium_Async_Scan_Submitter::MEMORY_RESERVE_BYTES;
+		if ( $limit > 0 && 2 * $size > $raw_size && $size > $spare ) {
+			return '';
+		}
+		$segments[] = $open . $out;
+		return implode( '', $segments );
+	}
+
+	/**
 	 * Submit a batch of file bodies to the async scan pipeline.
 	 *
-	 * Replaces the synchronous `/v1/neo-ray` upload. The
-	 * plugin POSTs a multipart batch (meta JSON + one part per file, part
+	 * The plugin POSTs a multipart batch (meta JSON + one part per file, part
 	 * name = the claimed sha256 hex) to `/v1/scan/submit`. Body is
 	 * gzip-compressed using the transport (kill-switch
 	 * {@see OPTION_NEO_RAY_GZIP}); server decompresses and re-hashes each
@@ -938,38 +1030,35 @@ class Segurium_CTI_Client {
 			)
 		);
 
-		$body = '--' . $boundary . "\r\n"
-			. "Content-Disposition: form-data; name=\"meta\"\r\n"
-			. "Content-Type: application/json\r\n\r\n"
-			. $meta_str . "\r\n";
-		foreach ( $normal_files as $f ) {
-			$body .= '--' . $boundary . "\r\n"
-				. 'Content-Disposition: form-data; name="' . $f['sha256'] . "\"\r\n"
-				. "Content-Type: application/octet-stream\r\n\r\n"
-				. $f['body'] . "\r\n";
+		$raw_size_b = 0;
+		foreach ( $this->submit_pieces( $boundary, $meta_str, $normal_files, PHP_INT_MAX ) as $piece ) {
+			$raw_size_b += strlen( $piece );
 		}
-		$body .= '--' . $boundary . "--\r\n";
 
-		$raw_size_b   = strlen( $body );
-		$wire_body    = $body;
-		$wire_size_b  = $raw_size_b;
 		$wire_headers = array_merge(
 			$this->auth_headers( $iid ),
 			array( 'Content-Type' => 'multipart/form-data; boundary=' . $boundary )
 		);
-		// Same gzip transport as the legacy
-		// /v1/neo-ray path. Server decompresses, then multipart-parses,
+		// Server decompresses, then multipart-parses,
 		// then re-hashes each file part. Skip if compression made it
 		// bigger (tiny payloads).
+		$wire_body    = '';
 		$gzip_enabled = '0' !== (string) Segurium_Storage::setting_get( self::OPTION_NEO_RAY_GZIP, '1' );
-		if ( $gzip_enabled && function_exists( 'gzencode' ) ) {
-			$compressed = gzencode( $body, 6 );
-			if ( is_string( $compressed ) && strlen( $compressed ) > 0 && strlen( $compressed ) < $raw_size_b ) {
-				$wire_body                        = $compressed;
-				$wire_size_b                      = strlen( $compressed );
-				$wire_headers['Content-Encoding'] = 'gzip';
-			}
+		if ( $gzip_enabled ) {
+			$wire_body = $this->gzip_pieces(
+				$this->submit_pieces( $boundary, $meta_str, $normal_files, self::SUBMIT_SLICE_BYTES ),
+				$raw_size_b
+			);
 		}
+		if ( '' !== $wire_body ) {
+			$wire_headers['Content-Encoding'] = 'gzip';
+		} else {
+			$wire_body = implode(
+				'',
+				iterator_to_array( $this->submit_pieces( $boundary, $meta_str, $normal_files, PHP_INT_MAX ), false )
+			);
+		}
+		$wire_size_b = strlen( $wire_body );
 
 		Segurium_Scan_Runner::debug(
 			'scan_submit_send',
@@ -1380,8 +1469,7 @@ class Segurium_CTI_Client {
 	/**
 	 * Synchronous-looking facade kept for realtime / upload scans.
 	 *
-	 * The on-the-wire `/v1/neo-ray` route is gone. This
-	 * helper now submits the file through {@see scan_submit()} and
+	 * Submits the file through {@see scan_submit()} and
 	 * inline-polls {@see scan_results()} for up to ~55s for the verdict
 	 * to land. Used by upload-time scan and realtime scan where the
 	 * caller needs a verdict before responding to the request — the
@@ -1759,87 +1847,77 @@ class Segurium_CTI_Client {
 	}
 
 	/**
-	 * Log an integrity action asynchronously to the CTI service.
+	 * Log an integrity action to the CTI service through the outbox.
 	 *
 	 * @param array $data Action data to log.
 	 * @return void
 	 */
 	public function log_integrity_action( $data ) {
-		$this->request(
-			self::LOG_ACTION_ENDPOINT,
-			array(
-				'body'     => $data,
-				'timeout'  => 5,
-				'blocking' => false,
-			)
-		);
+		Segurium_CTI_Outbox::send( 'log_action', (array) $data );
 	}
 
 	/**
 	 * Log a whole-component action (delete/restore/ignore/unignore) to CTI
-	 * asynchronously.
+	 * through the outbox.
 	 *
 	 * @param array $data Action payload. See Segurium_Storage::cti_log_component_action.
 	 * @return void
 	 */
 	public function log_component_action( $data ) {
-		$this->request(
-			self::LOG_COMPONENT_ACTION_ENDPOINT,
-			array(
-				'body'     => $data,
-				'timeout'  => 5,
-				'blocking' => false,
-			)
-		);
+		Segurium_CTI_Outbox::send( 'log_component_action', (array) $data );
 	}
 
 	/**
-	 * Push a full component-inventory snapshot to CTI asynchronously.
+	 * Push a full component-inventory snapshot to CTI through the outbox.
 	 *
 	 * @param array $components Array of { component_type, slug, version, status }.
 	 * @return void
 	 */
 	public function log_components_inventory( $components ) {
-		$this->request(
-			self::COMPONENTS_ENDPOINT,
-			array(
-				'body'     => array( 'components' => $components ),
-				'timeout'  => 5,
-				'blocking' => false,
-			)
-		);
+		Segurium_CTI_Outbox::send( 'components', array( 'components' => $components ) );
 	}
 
 	/**
-	 * Push a hosting-platform snapshot to CTI asynchronously
-	 * (→ /v1/platform). Routed through {@see request()}
-	 * so the consent / IID gate fires.
+	 * Push a hosting-platform snapshot to CTI (→ /v1/platform) through the
+	 * outbox.
 	 *
 	 * @param array $payload Snapshot body matching PlatformSnapshotRequest
 	 *                       on the CTI side. Must include `snapshot_hash`.
-	 * @return bool True if the request did not error before send.
+	 * @return bool True when CTI took the snapshot or it waits in the outbox.
 	 */
 	public function send_platform_snapshot( array $payload ) {
-		$response = $this->request(
-			self::PLATFORM_ENDPOINT,
-			array(
-				'body'     => $payload,
-				'timeout'  => 5,
-				'blocking' => false,
-			)
-		);
-		return ! is_wp_error( $response );
+		return Segurium_CTI_Outbox::send( 'platform', $payload );
 	}
 
 	/**
-	 * Send an informational message to the CTI service.
+	 * Send an informational message to the CTI service through the outbox.
 	 *
 	 * @param string $message_type Type of message to send.
 	 * @param string $payload      Optional message payload.
-	 * @return bool True if the request did not error.
+	 * @return bool True when CTI took the message or it waits in the outbox.
 	 */
 	public function send_message( $message_type, $payload = '' ) {
-		return ! is_wp_error( $this->post_message( $message_type, $payload, 10, false ) );
+		return Segurium_CTI_Outbox::send( 'messages', $this->message_envelope( $message_type, $payload ) );
+	}
+
+	/**
+	 * One blocking attempt at a telemetry call the outbox owns.
+	 *
+	 * @param string $url     Endpoint URL.
+	 * @param array  $body    Request body.
+	 * @param int    $timeout Seconds to wait on each endpoint.
+	 * @param array  $headers Delivery headers.
+	 * @return array|WP_Error
+	 */
+	public function post_telemetry( $url, array $body, $timeout, array $headers ) {
+		return $this->request(
+			$url,
+			array(
+				'body'    => $body,
+				'timeout' => $timeout,
+				'headers' => $headers,
+			)
+		);
 	}
 
 	/**
@@ -1851,7 +1929,13 @@ class Segurium_CTI_Client {
 	 * @return true|WP_Error A non-2xx answer is `cti_http_error` with `status` in its data.
 	 */
 	public function deliver_message( $message_type, $payload, $timeout ) {
-		$response = $this->post_message( $message_type, $payload, $timeout, true );
+		$response = $this->request(
+			self::MESSAGES_ENDPOINT,
+			array(
+				'body'    => $this->message_envelope( $message_type, $payload ),
+				'timeout' => $timeout,
+			)
+		);
 		if ( is_wp_error( $response ) ) {
 			return $response;
 		}
@@ -1865,15 +1949,13 @@ class Segurium_CTI_Client {
 	}
 
 	/**
-	 * POST one message envelope.
+	 * Body of one /v1/messages call.
 	 *
 	 * @param string $message_type Type of message to send.
 	 * @param string $payload      Message payload.
-	 * @param int    $timeout      Request timeout in seconds.
-	 * @param bool   $blocking     Whether to wait for the response.
-	 * @return array|WP_Error
+	 * @return array
 	 */
-	private function post_message( $message_type, $payload, $timeout, $blocking ) {
+	public function message_envelope( $message_type, $payload ) {
 		global $wp_version;
 
 		// A third-party `home_url` filter can return a value with no host
@@ -1886,21 +1968,14 @@ class Segurium_CTI_Client {
 			$host     = '';
 		}
 
-		return $this->request(
-			self::MESSAGES_ENDPOINT,
-			array(
-				'body'     => array(
-					'message_type'   => $message_type,
-					'domain'         => $host,
-					'site_url'       => $site_url,
-					'wp_version'     => $wp_version,
-					'plugin_version' => SEGURIUM_VERSION,
-					'php_version'    => PHP_VERSION,
-					'payload'        => $payload,
-				),
-				'timeout'  => $timeout,
-				'blocking' => $blocking,
-			)
+		return array(
+			'message_type'   => $message_type,
+			'domain'         => $host,
+			'site_url'       => $site_url,
+			'wp_version'     => $wp_version,
+			'plugin_version' => SEGURIUM_VERSION,
+			'php_version'    => PHP_VERSION,
+			'payload'        => $payload,
 		);
 	}
 

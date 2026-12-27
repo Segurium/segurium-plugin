@@ -62,7 +62,8 @@ class Segurium_Verdict_Queue {
 
 	/**
 	 * Verdict code returned by `/v1/inspect` for a hash that no tier could
-	 * resolve. The pipeline reacts by sending the body to `/v1/neo-ray`.
+	 * resolve. The pipeline reacts by sending the body to deep scan
+	 * through `/v1/scan/submit`.
 	 */
 	const VERDICT_UNKNOWN = 4;
 
@@ -84,7 +85,7 @@ class Segurium_Verdict_Queue {
 
 
 	/**
-	 * Upper bound on a file body sent to `/v1/neo-ray`. Must match the
+	 * Upper bound on a file body sent to deep scan. Must match the
 	 * scanner's own MAX_FILE_SIZE so the two tiers agree on what can be
 	 * escalated; anything above is counted as a skip at the scanner stage
 	 * and so never reaches this queue.
@@ -94,7 +95,7 @@ class Segurium_Verdict_Queue {
 	const MAX_WORKER_DEATHS_PER_FILE = 2;
 
 	/**
-	 * Mapping from the `/v1/neo-ray` verdict string to the numeric verdict
+	 * Mapping from the deep-scan verdict string to the numeric verdict
 	 * codes used by the rest of the pipeline.
 	 */
 	const NEO_RAY_VERDICT_MAP = array(
@@ -173,7 +174,7 @@ class Segurium_Verdict_Queue {
 	private $batch_wall_history = array();
 
 	/**
-	 * Count of files we have actually escalated to `/v1/neo-ray`
+	 * Count of Unknown files handed to the async submitter
 	 * inside the current {@see process()} call. Reset at the top of process().
 	 * The tick-budget gate in {@see time_allows_next_unknown()} only fires
 	 * when this is non-zero, so the first escalation in any call always
@@ -767,7 +768,8 @@ class Segurium_Verdict_Queue {
 	 *
 	 * Single entry point shared by the malware queue (per chunk), realtime
 	 * scan, and upload scan. Pipeline: `/v1/inspect` → for verdict=4 rows,
-	 * `/v1/neo-ray` → write `scan_findings` for threats. No retries; on a
+	 * deep scan through `/v1/scan/submit` → write `scan_findings` for
+	 * threats. No retries; on a
 	 * `/v1/inspect` transport error every file in the batch is counted as
 	 * `failed`.
 	 *
@@ -793,7 +795,7 @@ class Segurium_Verdict_Queue {
 	 *                                                so the in-flight batch
 	 *                                                can bail
 	 *                                                without firing the
-	 *                                                remaining `/v1/neo-ray`
+	 *                                                remaining deep-scan
 	 *                                                escalations after the
 	 *                                                user clicks Stop. Pass
 	 *                                                `null` for synchronous
@@ -871,12 +873,12 @@ class Segurium_Verdict_Queue {
 		// Per-file heartbeat refresh. The chunk loop in
 		// Segurium_Scan_Runner only stamps the lock heartbeat at chunk
 		// boundaries, but a single chunk can spend tens of seconds inside
-		// resolve_unknown() (one /v1/neo-ray RTT per Unknown file, capped at
-		// ~30 s each). Stamping per file lets the watchdog reclaim a dead
-		// worker within HEARTBEAT_MAX_AGE of the actual stall instead of
+		// the per-file loop (one `/v1/scan/submit` POST, ~30 s timeout,
+		// each time the async submitter flushes). Stamping per file lets
+		// the watchdog reclaim a dead worker within HEARTBEAT_MAX_AGE of the actual stall instead of
 		// waiting for the next chunk boundary. The extra cost is one
 		// option_get + (when the lock matches) one option_set per file —
-		// dwarfed by the CTI/Neo-Ray HTTP round-trip already happening.
+		// dwarfed by the body read and CTI round-trips already happening.
 		// Gated to `malware` scans because realtime/upload paths don't hold
 		// a Segurium_Scan_Lock; heartbeat() would just no-op for them.
 		// Every per-file heartbeat ALSO renews the runtime_kv
@@ -908,12 +910,12 @@ class Segurium_Verdict_Queue {
 			}
 
 			if ( self::VERDICT_UNKNOWN === $verdict ) {
-				// Cancellation skips the slow per-file
-				// `/v1/neo-ray` escalation. Earlier this break sat at the
-				// top of the loop, which silently dropped every remaining
-				// file in the chunk — the chunk had already been deleted
+				// Cancellation skips the per-file deep-scan
+				// escalation. A break at the top of the loop would
+				// silently drop every remaining file in the chunk: the
+				// chunk has already been deleted
 				// and `chunk_out` advanced by `process_pending`, so those
-				// files were never accounted in `verdicted/failed/
+				// files would never be accounted in `verdicted/failed/
 				// neoray_skipped`, leaving `is_scan_complete()` permanently
 				// false and the scan stalled. Counting cancelled-unknowns
 				// as `neoray_skipped` keeps the
@@ -1252,8 +1254,9 @@ class Segurium_Verdict_Queue {
 	 *                                                      the file before the
 	 *                                                      read. Null on the
 	 *                                                      sync path, which
-	 *                                                      posts one body to
-	 *                                                      `/v1/neo-ray` and
+	 *                                                      submits one body
+	 *                                                      and inline-polls
+	 *                                                      its verdict, and
 	 *                                                      has no batch.
 	 * @return string|null Body to escalate, or null when handled.
 	 */
@@ -1465,7 +1468,7 @@ class Segurium_Verdict_Queue {
 	}
 
 	/**
-	 * Escalate an Unknown-verdict file to `/v1/neo-ray` and apply the
+	 * Escalate an Unknown-verdict file to deep scan and apply the
 	 * returned verdict. Terminal for this file in the current scan — no
 	 * retries.
 	 *

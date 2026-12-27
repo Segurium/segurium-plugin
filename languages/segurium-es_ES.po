@@ -2596,6 +2596,10 @@ msgstr "Permitir solo países concretos"
 msgid "EU"
 msgstr "UE"
 
+#: includes/class-segurium.php:2299
+msgid "United States"
+msgstr "Estados Unidos"
+
 #: includes/class-segurium.php:1637
 msgid "Americas"
 msgstr "Américas"
@@ -2619,6 +2623,10 @@ msgstr "Alto riesgo"
 #: includes/class-segurium.php:1648
 msgid "Search countries…"
 msgstr "Buscar países…"
+
+#: includes/class-segurium.php:2315
+msgid "Blocking the United States will most likely block the Google and Bing search crawlers. Your site may drop out of search results. US uptime monitors and payment services may stop working too."
+msgstr "Bloquear Estados Unidos bloqueará con toda probabilidad los rastreadores de búsqueda de Google y Bing. Tu sitio puede desaparecer de los resultados de búsqueda. Los servicios de supervisión del tiempo de actividad y las pasarelas de pago de Estados Unidos también pueden dejar de funcionar."
 
 #: includes/class-segurium.php:1654
 msgid "Block Action"
@@ -4980,6 +4988,9 @@ msgstr "Ya no lo necesito"
 msgid "Found better alternative"
 msgstr "He encontrado una alternativa mejor"
 
+msgid "Too expensive"
+msgstr "Demasiado caro"
+
 msgid "Temporary deactivation"
 msgstr "Desactivación temporal"
 
@@ -5207,7 +5218,7 @@ msgid "Administrators get no grace period."
 msgstr "Los administradores no tienen periodo de gracia."
 
 msgid "With 0 days, users in enforced roles who have not set up 2FA cannot log in, new users included. Administrators can log in until the first administrator sets up 2FA. Reset 2FA gives a blocked user 1 day."
-msgstr "Con 0 días, los usuarios con perfiles obligatorios que no hayan configurado 2FA no pueden registrarse en el sistema, incluidos los nuevos usuarios. Los administradores pueden registrarse en el sistema hasta que el primer administrador configure 2FA. Restablecer 2FA da 1 día al usuario bloqueado."
+msgstr "Con 0 días, los usuarios con perfiles obligatorios que no hayan configurado 2FA no pueden acceder, incluidos los nuevos usuarios. Los administradores pueden acceder hasta que el primer administrador configure 2FA. Restablecer 2FA da 1 día al usuario bloqueado."
 
 msgid "Lockout of malicious administrator accounts"
 msgstr "Bloqueo de cuentas de administrador maliciosas"
@@ -5318,3 +5329,6 @@ msgstr "Omitido"
 
 msgid "Cancelled"
 msgstr "Cancelado"
+
+msgid "plus VAT where it applies"
+msgstr "más IVA cuando corresponda"

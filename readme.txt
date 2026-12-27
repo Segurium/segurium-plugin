@@ -4,7 +4,7 @@ Tags: malware-removal, hacked, malware-scanner, virus-removal, antivirus
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.8.1
+Stable tag: 1.8.2
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -198,20 +198,30 @@ The SDK version bundled with this release is recorded in `freemius/start.php` (`
 
 == Changelog ==
 
+= 1.8.2 - 2026-12-27 =
+* Checkout opens in the admin language.
+* Checkout opens for a single site directly.
+* Upgrade dialog shows threats left and price.
+* Pricing shows a VAT note beside the price.
+* Added "Too expensive" deactivation reason.
+* United States gets its own Geo preset with a search engine warning.
+* Integrity scan no longer flags files changed during updates.
+* Fix All skips uninstalled components.
+* Large integrity file lists open without freezing the tab.
+* Backups and two-factor codes survive a salt rotation.
+* Hourly file scan writes far less to disk.
+* Scans no longer stall for hours on large sites.
+* Deep scan uploads use less memory on big files.
+* Database scans catch scripts hidden in encoded fields.
+* Larger scripts in the database get full cloud checks.
+* Mail links open the checkout in the matching language.
+* Faster recovery from failed cloud calls.
+* Integrity table installs on more hosting setups.
+
 = 1.8.1 - 2026-12-20 =
 * Scan phases list shows placeholder rows while loading.
 * Cron and database scans run by default on new installs.
 * Stuck scan phases now fail quickly instead of blocking for hours.
 * Aborted scans report a clearer cause.
-
-= 1.8.0 - 2026-11-26 =
-* Browser uploads scan issue fixed.
-* Installer archives on the plugin and theme upload screen are checked by hash before install.
-* No deprecation notices to on PHP 8.5.
-* Fixes some task backups.
-* Improved translations.
-* Tested with WordPress 7.2.
-* Minor UI fixes.
-* Added DB and cronjobs scans.
 
 Older entries are in `changelog.txt`, which ships with the plugin, and the full history is published at [https://segurium.com/changelog/](https://segurium.com/changelog/).

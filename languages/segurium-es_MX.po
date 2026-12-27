@@ -2588,6 +2588,10 @@ msgstr "Permitir solo países concretos"
 msgid "EU"
 msgstr "UE"
 
+#: includes/class-segurium.php:2299
+msgid "United States"
+msgstr "Estados Unidos"
+
 #: includes/class-segurium.php:1637
 msgid "Americas"
 msgstr "Américas"
@@ -2611,6 +2615,10 @@ msgstr "Alto riesgo"
 #: includes/class-segurium.php:1648
 msgid "Search countries…"
 msgstr "Buscar países…"
+
+#: includes/class-segurium.php:2315
+msgid "Blocking the United States will most likely block the Google and Bing search crawlers. Your site may drop out of search results. US uptime monitors and payment services may stop working too."
+msgstr "Bloquear Estados Unidos bloqueará con toda probabilidad los rastreadores de búsqueda de Google y Bing. Tu sitio puede desaparecer de los resultados de búsqueda. Los servicios de supervisión del tiempo de actividad y las pasarelas de pago de Estados Unidos también pueden dejar de funcionar."
 
 #: includes/class-segurium.php:1654
 msgid "Block Action"
@@ -4972,6 +4980,9 @@ msgstr "Ya no lo necesito"
 msgid "Found better alternative"
 msgstr "Encontré una alternativa mejor"
 
+msgid "Too expensive"
+msgstr "Demasiado caro"
+
 msgid "Temporary deactivation"
 msgstr "Desactivación temporal"
 
@@ -5203,3 +5214,6 @@ msgstr "Omitido"
 
 msgid "Cancelled"
 msgstr "Cancelado"
+
+msgid "plus VAT where it applies"
+msgstr "más IVA cuando corresponda"

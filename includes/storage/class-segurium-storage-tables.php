@@ -1,6 +1,6 @@
 <?php
 /**
- * Layer 2 storage: custom InnoDB tables.
+ * Layer 2 storage: custom tables.
  *
  * Provides the schema installer (dbDelta), CRUD helpers, query helpers, and
  * prune helper used by every feature stage. All access to $wpdb in plugin
@@ -22,7 +22,11 @@ class Segurium_Storage_Tables {
 
 	const VERSION_OPTION = 'segurium_schema_versions';
 
-	const INSTALL_ERRORS_TRANSIENT = 'segurium_schema_install_errors';
+	const FAILURES_OPTION = 'segurium_schema_install_failures';
+
+	const ERROR_TEXT_MAX = 255;
+
+	const ER_TABLE_EXISTS = 1050;
 
 	/**
 	 * Resolve logical → physical table name.
@@ -79,8 +83,9 @@ class Segurium_Storage_Tables {
 	/**
 	 * Install / upgrade every registered table whose version is behind.
 	 *
-	 * Runs dbDelta per table, updates the stored version map, and stashes any
-	 * dbDelta errors into a transient so the admin dashboard can surface them.
+	 * Runs dbDelta per table, updates the stored version map, and keeps one
+	 * record per table the database refused under FAILURES_OPTION. A table
+	 * that installs drops its record.
 	 *
 	 * @return array<string, array<string>> Map of logical name → dbDelta messages.
 	 */
@@ -91,9 +96,9 @@ class Segurium_Storage_Tables {
 		$prefix  = $wpdb->prefix;
 		$charset = $wpdb->get_charset_collate();
 
-		$stored = Segurium_Storage_Settings::get_array( self::VERSION_OPTION );
-		$errors = array();
-		$notes  = array();
+		$stored   = Segurium_Storage_Settings::get_array( self::VERSION_OPTION );
+		$failures = Segurium_Storage_Settings::get_array( self::FAILURES_OPTION );
+		$notes    = array();
 
 		foreach ( Segurium_Storage_Schema_Registry::all() as $logical => $entry ) {
 			$registered = (int) $entry['version'];
@@ -108,6 +113,7 @@ class Segurium_Storage_Tables {
 			}
 
 			if ( $current >= $registered ) {
+				unset( $failures[ $logical ] );
 				continue;
 			}
 
@@ -121,19 +127,28 @@ class Segurium_Storage_Tables {
 				}
 			);
 
-			$db_error = $wpdb->last_error;
-			if ( '' !== $db_error ) {
-				$errors[ $logical ] = array( $db_error );
-				continue;
+			$db_error = (string) $wpdb->last_error;
+			$db_errno = is_object( $wpdb->dbh ) && isset( $wpdb->dbh->errno ) ? (int) $wpdb->dbh->errno : 0;
+
+			// Two requests that install at once: the slower CREATE finds the
+			// table the faster one made.
+			if ( self::ER_TABLE_EXISTS === $db_errno && self::table_exists( $logical ) ) {
+				$db_error = '';
 			}
 
 			// Only commit the version bump if the table is actually there
 			// post-dbDelta — defends against silent dbDelta-no-op edge cases.
-			if ( ! self::table_exists( $logical ) ) {
-				$errors[ $logical ] = array( 'dbDelta completed but table is still missing' );
+			if ( '' === $db_error && ! self::table_exists( $logical ) ) {
+				$db_error = 'dbDelta completed but table is still missing';
+				$db_errno = 0;
+			}
+
+			if ( '' !== $db_error ) {
+				$failures[ $logical ] = self::failure( $registered, $db_errno, $db_error, $failures[ $logical ] ?? array() );
 				continue;
 			}
 
+			unset( $failures[ $logical ] );
 			$stored[ $logical ] = $registered;
 			$notes[ $logical ]  = is_array( $msgs ) ? array_values( $msgs ) : array();
 
@@ -142,13 +157,73 @@ class Segurium_Storage_Tables {
 
 		Segurium_Storage_Settings::set( self::VERSION_OPTION, $stored, true );
 
-		if ( ! empty( $errors ) ) {
-			set_transient( self::INSTALL_ERRORS_TRANSIENT, $errors, DAY_IN_SECONDS );
+		if ( empty( $failures ) ) {
+			Segurium_Storage_Settings::delete( self::FAILURES_OPTION );
 		} else {
-			delete_transient( self::INSTALL_ERRORS_TRANSIENT );
+			Segurium_Storage_Settings::set( self::FAILURES_OPTION, $failures );
 		}
 
 		return $notes;
+	}
+
+	/**
+	 * Record of one refused install.
+	 *
+	 * @param int    $version  Schema version the install aimed at.
+	 * @param int    $errno    Database error number, 0 when the database named none.
+	 * @param string $error    Database error text.
+	 * @param array  $previous Record the table already holds.
+	 * @return array<string, mixed> `reported` stays true while the version and the error number repeat.
+	 */
+	private static function failure( int $version, int $errno, string $error, array $previous ): array {
+		global $wpdb;
+		$engine = self::with_suppressed_errors(
+			static function () use ( $wpdb ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				return $wpdb->get_var( 'SELECT @@default_storage_engine' );
+			}
+		);
+		return array(
+			'schema_version' => $version,
+			'error_code'     => $errno,
+			'error'          => self::mask_identifiers( $error ),
+			'storage_engine' => (string) $engine,
+			'charset'        => (string) $wpdb->charset,
+			'reported'       => ! empty( $previous['reported'] )
+				&& array( $version, $errno ) === array( (int) ( $previous['schema_version'] ?? 0 ), (int) ( $previous['error_code'] ?? -1 ) ),
+		);
+	}
+
+	/**
+	 * A database error text without the names of the site: quoted names,
+	 * backticked names, file paths and any word with a slash become '?'. An
+	 * apostrophe inside a word ("doesn't") opens no quote. The text comes back
+	 * empty when no rule here can tell where a name ends: a character outside
+	 * printable ASCII, as a localised server sends, or a quote or slash left
+	 * over after the masking, as a name with an apostrophe or a cut-off text
+	 * leaves.
+	 *
+	 * @param string $error Database error text.
+	 * @return string
+	 */
+	public static function mask_identifiers( string $error ): string {
+		if ( preg_match( '/[^\x20-\x7E]/', $error ) ) {
+			return '';
+		}
+		$masked   = (string) preg_replace(
+			array(
+				"/`[^`]*`|\"[^\"]*\"|(?<![A-Za-z0-9])'[^']*'/",
+				'#(?<![A-Za-z0-9])(?:[A-Za-z]:|\.{1,2})?[\\\\/][^\'"();,]*#',
+				'#[^\s\'"();,]*[\\\\/][^\s\'"();,]*#',
+			),
+			"'?'",
+			$error
+		);
+		$unmasked = (string) preg_replace( "/'\\?'|(?<=[A-Za-z])'(?=[A-Za-z])/", '', $masked );
+		if ( preg_match( '#[\'"`\\\\/]#', $unmasked ) ) {
+			return '';
+		}
+		return substr( $masked, 0, self::ERROR_TEXT_MAX );
 	}
 
 	/**
@@ -405,6 +480,9 @@ class Segurium_Storage_Tables {
 			case 'scheduled_scan_log':
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
 				return $wpdb->query( "DROP TABLE IF EXISTS `{$wpdb->prefix}segurium_scheduled_scan_log`" );
+			case 'cti_outbox':
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
+				return $wpdb->query( "DROP TABLE IF EXISTS `{$wpdb->prefix}segurium_cti_outbox`" );
 		}
 		return false;
 	}

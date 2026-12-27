@@ -918,10 +918,12 @@ final class Segurium_Content_Findings {
 		$staged = (array) $row['detail']['staged'];
 		$id     = isset( $staged['backup_id'] ) ? (string) $staged['backup_id'] : '';
 		$code   = '';
+		$keep   = false;
 		if ( ! empty( $staged['applied'] ) ) {
 			$backup = Segurium_Storage::backup_restore_detailed( self::BUCKET, $id );
 			if ( null === $backup['content'] ) {
 				$code = 'staged_backup_' . (string) $backup['reason'];
+				$keep = in_array( $backup['reason'], Segurium_Storage_Backup::KEY_FAULTS, true );
 			} else {
 				$row['detail']['applied'] = (array) $staged['applied'];
 				$row['staged_undo']       = true;
@@ -938,7 +940,7 @@ final class Segurium_Content_Findings {
 		if ( false === self::update( $row, array( 'detail' => self::encode( $detail ) ) ) ) {
 			return 'staging_failed';
 		}
-		if ( '' !== $id ) {
+		if ( '' !== $id && ! $keep ) {
 			Segurium_Storage::backup_delete( self::BUCKET, $id );
 		}
 		return $code;

@@ -50,6 +50,11 @@ final class Segurium_Entitlements {
 	const PRO_PLAN_SLUG = 'pro';
 
 	/**
+	 * Freemius id of the Pro plan, which an anonymous install cannot look up.
+	 */
+	const PRO_PLAN_ID = 44644;
+
+	/**
 	 * Copy of the Pro plan's yearly single-site price in Freemius. The
 	 * checkout charges the Freemius figure, so change both together.
 	 */
@@ -220,6 +225,45 @@ final class Segurium_Entitlements {
 			return self::FALLBACK_UPGRADE_URL;
 		}
 		return '' === $url ? self::FALLBACK_UPGRADE_URL : $url;
+	}
+
+	/**
+	 * Checkout for one site, or upgrade_url() when the billing SDK builds none. Never empty.
+	 *
+	 * @return string
+	 */
+	public function checkout_url() {
+		$url = $this->direct_checkout_url();
+		return '' === $url ? $this->upgrade_url() : $url;
+	}
+
+	/**
+	 * Checkout address with the Pro plan and one site chosen, or '' without one.
+	 *
+	 * @return string
+	 */
+	public function direct_checkout_url() {
+		$fs = $this->load_sdk();
+		if ( null === $fs || ! method_exists( $fs, 'checkout_url' ) ) {
+			return '';
+		}
+		try {
+			if ( method_exists( $fs, 'is_pricing_page_visible' ) && ! $fs->is_pricing_page_visible() ) {
+				return '';
+			}
+			return trim(
+				(string) $fs->checkout_url(
+					'annual',
+					false,
+					array(
+						'plan_id'  => self::PRO_PLAN_ID,
+						'licenses' => 1,
+					)
+				)
+			);
+		} catch ( Throwable $e ) {
+			return '';
+		}
 	}
 
 	/**

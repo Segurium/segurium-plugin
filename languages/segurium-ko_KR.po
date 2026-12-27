@@ -2430,6 +2430,10 @@ msgstr "특정 국가만 허용"
 msgid "EU"
 msgstr "EU"
 
+#: includes/class-segurium.php:2299
+msgid "United States"
+msgstr "미국"
+
 #: includes/class-segurium.php:1637
 msgid "Americas"
 msgstr "미주"
@@ -2453,6 +2457,10 @@ msgstr "고위험"
 #: includes/class-segurium.php:1648
 msgid "Search countries…"
 msgstr "국가 검색…"
+
+#: includes/class-segurium.php:2315
+msgid "Blocking the United States will most likely block the Google and Bing search crawlers. Your site may drop out of search results. US uptime monitors and payment services may stop working too."
+msgstr "미국을 차단하면 Google 및 Bing 검색 크롤러도 차단될 가능성이 높습니다. 사이트가 검색 결과에서 사라질 수 있습니다. 미국의 가동 시간 모니터링 서비스와 결제 서비스도 작동하지 않을 수 있습니다."
 
 #: includes/class-segurium.php:1654
 msgid "Block Action"
@@ -4601,6 +4609,9 @@ msgstr "더 이상 필요 없음"
 msgid "Found better alternative"
 msgstr "더 나은 대안을 찾음"
 
+msgid "Too expensive"
+msgstr "가격이 너무 비쌈"
+
 msgid "Temporary deactivation"
 msgstr "일시적 비활성화"
 
@@ -4875,3 +4886,6 @@ msgstr "감지된 %d개의 문제를 정리합니다. 각 항목은 정리 전�
 
 msgid "Remind me at next login"
 msgstr "다음 로그인 시 다시 알림"
+
+msgid "plus VAT where it applies"
+msgstr "해당하는 경우 부가가치세 별도"

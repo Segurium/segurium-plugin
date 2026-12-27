@@ -28,21 +28,26 @@ final class Segurium_Scan_Lock {
 	 * Hard ceiling for lock age (seconds). A lock older than this is eligible
 	 * for reclamation even if the heartbeat somehow kept refreshing.
 	 */
-	const LOCK_MAX_AGE = 21600;
+	const LOCK_MAX_AGE = 86400;
+
+	const PROGRESS_MAX_AGE = 3600;
+
+	// A longer gap between two heartbeats is silence, not driven time: the off-host tick and the cron re-arm both come every 60 s.
+	const DRIVEN_GAP_MAX = 300;
+
+	const IDLE_TICKS_MAX = 5;
+
+	const ABANDONED_PHASE_AGE   = 'phase_age';
+	const ABANDONED_NO_PROGRESS = 'no_progress';
 
 	/**
 	 * Maximum heartbeat staleness (seconds) before the lock is considered
-	 * abandoned by a crashed worker. Dropped from 240 s
-	 * to 60 s once {@see Segurium_Verdict_Queue::resolve_and_record()}
-	 * started stamping the heartbeat per file (not just at chunk
-	 * boundaries). The previous 240 s ceiling was margin around a single
-	 * chunk's worst case — tens of seconds for sequential per-file
-	 * `/v1/neo-ray` escalations — so a dead worker froze the UI for ~4 min
-	 * before the watchdog reclaimed. With per-file heartbeat the longest
-	 * legitimate gap is one in-flight Neo-Ray RTT (~30 s cap), so 60 s is
-	 * the right margin: tight enough to surface dead-worker stalls within
-	 * a minute, loose enough to absorb a single Unknown-verdict file that
-	 * spends its full Neo-Ray budget plus normal network jitter / GC.
+	 * abandoned by a crashed worker.
+	 * {@see Segurium_Verdict_Queue::resolve_and_record()} stamps the
+	 * heartbeat per file, so the longest legitimate gap is one file's work:
+	 * at most one in-flight `/v1/scan/submit` POST (~30 s timeout) when the
+	 * async submitter flushes. 60 s surfaces a dead worker within a minute
+	 * and still absorbs that POST plus normal network jitter / GC.
 	 */
 	const HEARTBEAT_MAX_AGE = 60;
 
@@ -91,6 +96,9 @@ final class Segurium_Scan_Lock {
 				'phase'              => (string) $phase,
 				// 0 while the first phase runs: that phase began with the lock.
 				'phase_started_at'   => 0,
+				'progress_at'        => $now,
+				'progress_mark'      => '',
+				'idle_ticks'         => 0,
 			)
 		);
 
@@ -124,7 +132,11 @@ final class Segurium_Scan_Lock {
 				if ( null === $lock || $lock['scan_id'] !== (string) $scan_id ) {
 					return false;
 				}
-				$now               = time();
+				$now = time();
+				$gap = $now - (int) $lock['heartbeat'];
+				if ( $gap > self::DRIVEN_GAP_MAX ) {
+					$lock['progress_at'] = min( $now, $lock['progress_at'] + $gap );
+				}
 				$lock['heartbeat'] = $now;
 				if ( $is_observer ) {
 					$lock['observer_last_seen'] = $now;
@@ -143,7 +155,7 @@ final class Segurium_Scan_Lock {
 	}
 
 	/**
-	 * Move the lock to the run's next phase. The 6-hour ceiling restarts.
+	 * Move the lock to the run's next phase. The phase limits restart.
 	 *
 	 * @param string $scan_id   Scan UUID that must hold the lock.
 	 * @param string $phase     Phase taking over.
@@ -163,6 +175,9 @@ final class Segurium_Scan_Lock {
 				$lock['scan_type']        = (string) $scan_type;
 				$lock['phase_started_at'] = $now;
 				$lock['heartbeat']        = $now;
+				$lock['progress_at']      = $now;
+				$lock['progress_mark']    = '';
+				$lock['idle_ticks']       = 0;
 				$next                     = maybe_serialize( $lock );
 				if ( $next === $raw || Segurium_Storage::setting_swap_raw( self::OPTION, $raw, $next ) ) {
 					self::$last_known = $lock;
@@ -174,6 +189,67 @@ final class Segurium_Scan_Lock {
 			self::log_failure( 'SCAN_LOCK_PHASE_FAILED', $scan_id, $e->getMessage() );
 		}
 		return false;
+	}
+
+	/**
+	 * Entry of a tick: a new mark is progress, the same mark means the tick before moved nothing.
+	 *
+	 * @param string $scan_id Scan UUID that must hold the lock.
+	 * @param string $mark    Fingerprint of the phase counters.
+	 * @return array|null The lock as written, null when the write did not land.
+	 */
+	public static function note_tick( $scan_id, $mark ) {
+		try {
+			for ( $attempt = 0; $attempt < self::WRITE_ATTEMPTS; $attempt++ ) {
+				$raw  = self::read_raw();
+				$lock = self::decode( $raw );
+				if ( null === $lock || $lock['scan_id'] !== (string) $scan_id ) {
+					return null;
+				}
+				if ( $lock['progress_mark'] === (string) $mark ) {
+					++$lock['idle_ticks'];
+				} else {
+					$lock['progress_at']   = time();
+					$lock['progress_mark'] = (string) $mark;
+					$lock['idle_ticks']    = 0;
+				}
+				if ( Segurium_Storage::setting_swap_raw( self::OPTION, $raw, maybe_serialize( $lock ) ) ) {
+					self::$last_known = $lock;
+					return $lock;
+				}
+			}
+			self::log_failure( 'SCAN_LOCK_PROGRESS_CONTENDED', $scan_id, self::WRITE_ATTEMPTS . ' conditional writes lost' );
+		} catch ( Segurium_Storage_Exception $e ) {
+			self::log_failure( 'SCAN_LOCK_PROGRESS_FAILED', $scan_id, $e->getMessage() );
+		}
+		return null;
+	}
+
+	/**
+	 * Which watchdog rule the lock meets, with the measures behind it. `phase_age`: the phase is past
+	 * `LOCK_MAX_AGE`. `no_progress`: `IDLE_TICKS_MAX` idle ticks over `PROGRESS_MAX_AGE` of driven time.
+	 *
+	 * @param array $lock Lock payload from {@see get()}.
+	 * @return array{rule:string,idle_seconds:int,idle_ticks:int,heartbeat_age:int}
+	 */
+	public static function watchdog( array $lock ) {
+		$now     = time();
+		$silence = self::heartbeat_age( $lock );
+		$idle    = $now - (int) $lock['progress_at'];
+		// Silence that still lasts is left out, as heartbeat() leaves out silence that ended.
+		$idle = max( 0, $silence > self::DRIVEN_GAP_MAX ? $idle - $silence : $idle );
+		$rule = '';
+		if ( $now - self::phase_started_at( $lock ) > self::LOCK_MAX_AGE ) {
+			$rule = self::ABANDONED_PHASE_AGE;
+		} elseif ( $lock['idle_ticks'] >= self::IDLE_TICKS_MAX && $idle > self::PROGRESS_MAX_AGE ) {
+			$rule = self::ABANDONED_NO_PROGRESS;
+		}
+		return array(
+			'rule'          => $rule,
+			'idle_seconds'  => $idle,
+			'idle_ticks'    => (int) $lock['idle_ticks'],
+			'heartbeat_age' => $silence,
+		);
 	}
 
 	/**
@@ -284,7 +360,7 @@ final class Segurium_Scan_Lock {
 		if ( ! is_array( $lock ) || empty( $lock['scan_id'] ) ) {
 			return null;
 		}
-		return array(
+		$normal = array(
 			'scan_id'            => (string) $lock['scan_id'],
 			'scan_type'          => isset( $lock['scan_type'] ) ? (string) $lock['scan_type'] : '',
 			'started_at'         => isset( $lock['started_at'] ) ? (int) $lock['started_at'] : 0,
@@ -292,7 +368,14 @@ final class Segurium_Scan_Lock {
 			'observer_last_seen' => isset( $lock['observer_last_seen'] ) ? (int) $lock['observer_last_seen'] : 0,
 			'phase'              => isset( $lock['phase'] ) ? (string) $lock['phase'] : '',
 			'phase_started_at'   => isset( $lock['phase_started_at'] ) ? (int) $lock['phase_started_at'] : 0,
+			'progress_at'        => isset( $lock['progress_at'] ) ? (int) $lock['progress_at'] : 0,
+			'progress_mark'      => isset( $lock['progress_mark'] ) ? (string) $lock['progress_mark'] : '',
+			'idle_ticks'         => isset( $lock['idle_ticks'] ) ? (int) $lock['idle_ticks'] : 0,
 		);
+		if ( $normal['progress_at'] <= 0 ) {
+			$normal['progress_at'] = self::phase_started_at( $normal );
+		}
+		return $normal;
 	}
 
 	/**

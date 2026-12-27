@@ -2740,6 +2740,10 @@ msgstr "Csak adott országok engedélyezése"
 msgid "EU"
 msgstr "EU"
 
+#: includes/class-segurium.php:2299
+msgid "United States"
+msgstr "Egyesült Államok"
+
 #: includes/class-segurium.php:2099
 msgid "Americas"
 msgstr "Amerika"
@@ -2763,6 +2767,10 @@ msgstr "Magas kockázatú"
 #: includes/class-segurium.php:2110
 msgid "Search countries…"
 msgstr "Országok keresése…"
+
+#: includes/class-segurium.php:2315
+msgid "Blocking the United States will most likely block the Google and Bing search crawlers. Your site may drop out of search results. US uptime monitors and payment services may stop working too."
+msgstr "Az Egyesült Államok blokkolása nagy valószínűséggel a Google és a Bing keresőrobotjait is blokkolja. A webhely kieshet a keresési találatok közül. Az egyesült államokbeli üzemidő-figyelő és fizetési szolgáltatások működése is leállhat."
 
 #: includes/class-segurium.php:2116
 msgid "Block Action"
@@ -4616,6 +4624,9 @@ msgstr "Már nincs rá szükség"
 msgid "Found better alternative"
 msgstr "Jobb alternatívát találtam"
 
+msgid "Too expensive"
+msgstr "Túl drága"
+
 msgid "Temporary deactivation"
 msgstr "Ideiglenes kikapcsolás"
 
@@ -4866,3 +4877,6 @@ msgstr "Kihagyva"
 
 msgid "Cancelled"
 msgstr "Megszakítva"
+
+msgid "plus VAT where it applies"
+msgstr "plusz áfa, ahol alkalmazandó"

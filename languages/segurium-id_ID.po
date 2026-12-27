@@ -606,6 +606,10 @@ msgstr "Tidak diperlukan lagi"
 msgid "Found better alternative"
 msgstr "Menemukan alternatif yang lebih baik"
 
+#: includes/class-segurium-deactivation-reason.php:401
+msgid "Too expensive"
+msgstr "Terlalu mahal"
+
 #: includes/class-segurium-deactivation-reason.php:399
 msgid "Temporary deactivation"
 msgstr "Penonaktifan sementara"
@@ -2836,6 +2840,10 @@ msgstr "Izinkan hanya negara tertentu"
 msgid "EU"
 msgstr "Uni Eropa"
 
+#: includes/class-segurium.php:2299
+msgid "United States"
+msgstr "Amerika Serikat"
+
 #: includes/class-segurium.php:2280
 msgid "Americas"
 msgstr "Amerika"
@@ -2859,6 +2867,10 @@ msgstr "Berisiko Tinggi"
 #: includes/class-segurium.php:2291
 msgid "Search countries…"
 msgstr "Cari negara…"
+
+#: includes/class-segurium.php:2315
+msgid "Blocking the United States will most likely block the Google and Bing search crawlers. Your site may drop out of search results. US uptime monitors and payment services may stop working too."
+msgstr "Memblokir Amerika Serikat kemungkinan besar juga memblokir perayap mesin pencari Google dan Bing. Situs Anda bisa hilang dari hasil pencarian. Pemantau uptime dan layanan pembayaran dari Amerika Serikat juga bisa berhenti berfungsi."
 
 #: includes/class-segurium.php:2297
 msgid "Block Action"
@@ -4869,3 +4881,6 @@ msgstr "Dilewati"
 
 msgid "Cancelled"
 msgstr "Dibatalkan"
+
+msgid "plus VAT where it applies"
+msgstr "ditambah PPN jika berlaku"

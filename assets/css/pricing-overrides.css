@@ -8,8 +8,8 @@
  * `#fs_pricing #fs_pricing_app` double-id prefix so it outranks the SDK
  * on specificity without `!important`.
  *
- * The middle-of-three selector `:nth-child(2):nth-last-child(2)` marks the
- * 5-site card. Segurium sells one paid plan with three pricing rows, so
+ * The first-of-three selector `:first-child:nth-last-child(3)` marks the
+ * single-site card. Segurium sells one paid plan with three pricing rows, so
  * Freemius suppresses its own `is_featured` treatment; this restores it
  * using the SDK's own ribbon markup and geometry.
  */
@@ -70,17 +70,20 @@
 
 /* The ribbon hangs above the strip on a negative margin, so the room it needs
    is reserved only when a card is actually there to fill it. */
-#fs_pricing #fs_pricing_app .fs-section--packages .fs-packages:has(.fs-package:nth-child(2):nth-last-child(2)) {
+#fs_pricing #fs_pricing_app .fs-section--packages .fs-packages:has(.fs-package:first-child:nth-last-child(3)) {
 	margin-top: 2.8em;
 }
 
-#fs_pricing #fs_pricing_app .fs-package:nth-child(2):nth-last-child(2) {
+/* The ring is an inset outline: the first card touches the edge of the
+   clipping `.fs-packages-nav`, which cuts off anything drawn outside it. */
+#fs_pricing #fs_pricing_app .fs-package:first-child:nth-last-child(3) {
 	position: relative;
 	z-index: 0;
-	box-shadow: 0 6px 18px -8px rgba(0, 0, 0, 0.28), 0 0 0 2px #2271b1;
+	outline: 2px solid #2271b1;
+	outline-offset: -2px;
 }
 
-#fs_pricing #fs_pricing_app .fs-package:nth-child(2):nth-last-child(2) .fs-most-popular {
+#fs_pricing #fs_pricing_app .fs-package:first-child:nth-last-child(3) .fs-most-popular {
 	display: block;
 	line-height: 2.8em;
 	margin-top: -2.8em;
@@ -93,7 +96,7 @@
 	letter-spacing: 0.02em;
 }
 
-#fs_pricing #fs_pricing_app .fs-package:nth-child(2):nth-last-child(2) .fs-plan-title {
+#fs_pricing #fs_pricing_app .fs-package:first-child:nth-last-child(3) .fs-plan-title {
 	background: #2271b1;
 	color: #fff;
 	border-top-color: #2271b1;
@@ -102,15 +105,15 @@
 
 /* Only an actual upgrade gets the filled CTA. The SDK disables this button on
    the customer's current plan and drops the primary class on a downgrade. */
-#fs_pricing #fs_pricing_app .fs-package:nth-child(2):nth-last-child(2) .fs-upgrade-button.fs-button--type-primary:not(:disabled) {
+#fs_pricing #fs_pricing_app .fs-package:first-child:nth-last-child(3) .fs-upgrade-button.fs-button--type-primary:not(:disabled) {
 	background-color: #2271b1;
 	border-color: #135e96;
 	color: #fff;
 }
 
-#fs_pricing #fs_pricing_app .fs-package:nth-child(2):nth-last-child(2) .fs-upgrade-button.fs-button--type-primary:hover:not(:disabled),
-#fs_pricing #fs_pricing_app .fs-package:nth-child(2):nth-last-child(2) .fs-upgrade-button.fs-button--type-primary:focus:not(:disabled),
-#fs_pricing #fs_pricing_app .fs-package:nth-child(2):nth-last-child(2) .fs-upgrade-button.fs-button--type-primary:active:not(:disabled) {
+#fs_pricing #fs_pricing_app .fs-package:first-child:nth-last-child(3) .fs-upgrade-button.fs-button--type-primary:hover:not(:disabled),
+#fs_pricing #fs_pricing_app .fs-package:first-child:nth-last-child(3) .fs-upgrade-button.fs-button--type-primary:focus:not(:disabled),
+#fs_pricing #fs_pricing_app .fs-package:first-child:nth-last-child(3) .fs-upgrade-button.fs-button--type-primary:active:not(:disabled) {
 	background-color: #135e96;
 	border-color: #0a4b78;
 	color: #fff;
@@ -128,11 +131,11 @@
 }
 
 @media only screen and (max-width: 768px) {
-	#fs_pricing #fs_pricing_app .fs-section--packages .fs-packages:has(.fs-package:nth-child(2):nth-last-child(2)) {
+	#fs_pricing #fs_pricing_app .fs-section--packages .fs-packages:has(.fs-package:first-child:nth-last-child(3)) {
 		margin-top: 0;
 	}
 
-	#fs_pricing #fs_pricing_app .fs-package:nth-child(2):nth-last-child(2) .fs-most-popular {
+	#fs_pricing #fs_pricing_app .fs-package:first-child:nth-last-child(3) .fs-most-popular {
 		display: none;
 	}
 }
