@@ -2,10 +2,10 @@
 # This file is distributed under the GPL-2.0-or-later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Segurium – Free Malware Removal & Antivirus Scanner, Hacked Website Cleanup, Firewall, 2FA 1.3.2\n"
+"Project-Id-Version: Segurium – Free Malware Removal & Auto Cleanup for Hacked Websites, Antivirus Scanner, Vulnerability Alerts 1.8.2\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/segurium\n"
 "POT-Creation-Date: 2026-09-04T00:00:00+00:00\n"
-"PO-Revision-Date: 2026-09-04 01:05+0000\n"
+"PO-Revision-Date: 2026-12-29 05:15+0000\n"
 "Last-Translator: Segurium <hello@segurium.com>\n"
 "Language-Team: Chinese (Taiwan) <zh_TW@li.org>\n"
 "Language: zh_TW\n"
@@ -3358,3 +3358,69 @@ msgstr "已取消"
 
 msgid "plus VAT where it applies"
 msgstr "另加加值稅 (如適用)"
+
+msgid "PHP stopped with a fatal error: %s"
+msgstr "PHP 因嚴重錯誤停止：%s"
+
+msgid "Too many files to track."
+msgstr "檔案過多，無法追蹤。"
+
+msgid "Cannot read the folder."
+msgstr "無法讀取資料夾。"
+
+msgid "Scheduled tasks can run."
+msgstr "排程工作可以執行。"
+
+msgid "Requires DISABLE_WP_CRON to stay off, or a system cron job."
+msgstr "需要 DISABLE_WP_CRON 保持關閉，或設定系統 cron 工作。"
+
+msgid "WordPress cannot reach wp-cron.php. Ask your host to allow it."
+msgstr "WordPress 無法連線到 wp-cron.php。請要求你的主機商允許連線。"
+
+msgid "WP-Cron works"
+msgstr "WP-Cron 可正常運作"
+
+msgid "Delete without a backup?"
+msgstr "要在不備份的情況下刪除嗎？"
+
+msgid "Too large to back up (limit: %s). Deleting is permanent: Restore will not be available."
+msgstr "檔案過大，無法備份 (上限：%s)。刪除是永久性的：將無法進行還原。"
+
+msgid "Must-use plugins"
+msgstr "強制使用外掛"
+
+msgid "WordPress loads these files on every request."
+msgstr "WordPress 會在每次要求時載入這些檔案。"
+
+msgid "No changes"
+msgstr "沒有變更"
+
+msgid "New"
+msgstr "新增"
+
+msgid "Changed"
+msgstr "已變更"
+
+msgid "Accept"
+msgstr "接受"
+
+msgid "%s will be deleted from your site. A backup will be created. Continue?"
+msgstr "%s 將從你的網站刪除，並建立備份。要繼續嗎？"
+
+msgid "The files could not be deleted. Check the file permissions and try again."
+msgstr "無法刪除檔案。請檢查檔案權限後再試一次。"
+
+msgid "File is too large to back up: %1$s, the limit is %2$s."
+msgstr "檔案過大，無法備份：%1$s，上限為 %2$s。"
+
+msgid "Segurium includes brute-force protection. Set the limits in the Brute-Force tab."
+msgstr "Segurium 內建暴力密碼破解防護。請在 [暴力密碼破解] 分頁設定限制。"
+
+msgid "AIOS country blocking is a Premium feature and is not imported. Configure manually in the Geo Blocking tab."
+msgstr "AIOS 的國家/地區封鎖是 Premium 版功能，不會匯入。請在 [地區封鎖] 分頁手動設定。"
+
+msgid "Segurium includes two-factor authentication. Turn it on in the 2FA tab, then each user sets it up again."
+msgstr "Segurium 內建兩步驟驗證。請在 [兩步驟驗證] 分頁開啟這項功能，之後每位使用者都需要重新設定。"
+
+msgid "Solid Security country settings are not imported. Configure manually in the Geo Blocking tab."
+msgstr "Solid Security 的國家/地區設定不會匯入。請在 [地區封鎖] 分頁手動設定。"

@@ -123,10 +123,11 @@ class Segurium_Storage_Tmp {
 	}
 
 	/**
-	 * Remove every workspace whose files are all older than $max_age seconds.
+	 * Remove every workspace whose files are all older than $max_age seconds,
+	 * and the archives that component backups cut short left behind.
 	 *
 	 * @param int $max_age Age threshold in seconds (0 = remove all).
-	 * @return int Number of workspaces removed.
+	 * @return int Number of workspaces and archives removed.
 	 */
 	public static function gc( int $max_age = DAY_IN_SECONDS ): int {
 		$root = Segurium_Storage_Fs::tmp_dir();
@@ -137,6 +138,12 @@ class Segurium_Storage_Tmp {
 		$removed = 0;
 		foreach ( self::scandir( $root ) as $entry ) {
 			$path = $root . '/' . $entry;
+			if ( 0 === strpos( $entry, 'segurium-component-' ) && is_file( $path ) ) {
+				if ( (int) filemtime( $path ) <= $cutoff && Segurium_Fs::delete( $path ) ) {
+					++$removed;
+				}
+				continue;
+			}
 			if ( ! is_dir( $path ) || is_link( $path ) ) {
 				continue;
 			}

@@ -53,8 +53,8 @@ class Segurium_Migration_AIOS extends Segurium_Migration_Source {
 			$this->preview_ip_blocklist(),
 			$this->preview_scan_exclusions(),
 			$this->make_item( 'ip_whitelist', __( 'IP Whitelist', 'segurium' ), 0, 'skip', '', __( 'AIOS IP whitelist (bypass) has no direct equivalent in Segurium\'s deny-list firewall mode. Configure manually if needed.', 'segurium' ) ),
-			$this->make_item( 'brute_force', __( 'Brute Force Protection', 'segurium' ), 0, 'pending_feature', '', __( 'Segurium brute force protection (planned)', 'segurium' ) ),
-			$this->make_item( 'geo_countries', __( 'Country Blocking', 'segurium' ), 0, 'skip', '', __( 'AIOS country blocking is a paid cloud feature and cannot be imported locally.', 'segurium' ) ),
+			$this->make_item( 'brute_force', __( 'Brute Force Protection', 'segurium' ), 0, 'skip', '', __( 'Segurium includes brute-force protection. Set the limits in the Brute-Force tab.', 'segurium' ) ),
+			$this->make_item( 'geo_countries', __( 'Country Blocking', 'segurium' ), 0, 'skip', '', __( 'AIOS country blocking is a Premium feature and is not imported. Configure manually in the Geo Blocking tab.', 'segurium' ) ),
 		);
 	}
 

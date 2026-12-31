@@ -5,7 +5,7 @@ msgstr ""
 "Project-Id-Version: Segurium 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/segurium\n"
 "POT-Creation-Date: 2026-05-05T01:13:34+02:00\n"
-"PO-Revision-Date: 2026-08-09 03:34+0000\n"
+"PO-Revision-Date: 2026-12-29 04:31+0000\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "Language: nl_NL\n"
@@ -5287,3 +5287,69 @@ msgstr "Geannuleerd"
 
 msgid "plus VAT where it applies"
 msgstr "plus btw, indien van toepassing"
+
+msgid "PHP stopped with a fatal error: %s"
+msgstr "PHP is gestopt met een fatale fout: %s"
+
+msgid "Too many files to track."
+msgstr "Te veel bestanden om te volgen."
+
+msgid "Cannot read the folder."
+msgstr "Kan de map niet lezen."
+
+msgid "Scheduled tasks can run."
+msgstr "Geplande taken kunnen draaien."
+
+msgid "Requires DISABLE_WP_CRON to stay off, or a system cron job."
+msgstr "Vereist dat DISABLE_WP_CRON uit blijft, of een systeemcronjob."
+
+msgid "WordPress cannot reach wp-cron.php. Ask your host to allow it."
+msgstr "WordPress kan wp-cron.php niet bereiken. Vraag je hostingprovider of hij dit kan toestaan."
+
+msgid "WP-Cron works"
+msgstr "WP-Cron werkt"
+
+msgid "Delete without a backup?"
+msgstr "Verwijderen zonder back-up?"
+
+msgid "Too large to back up (limit: %s). Deleting is permanent: Restore will not be available."
+msgstr "Te groot voor een back-up (limiet: %s). Verwijderen is definitief: herstellen is dan niet beschikbaar."
+
+msgid "Must-use plugins"
+msgstr "Verplichte plugins"
+
+msgid "WordPress loads these files on every request."
+msgstr "WordPress laadt deze bestanden bij elke aanvraag."
+
+msgid "No changes"
+msgstr "Geen wijzigingen"
+
+msgid "New"
+msgstr "Nieuw"
+
+msgid "Changed"
+msgstr "Gewijzigd"
+
+msgid "Accept"
+msgstr "Accepteren"
+
+msgid "%s will be deleted from your site. A backup will be created. Continue?"
+msgstr "%s wordt van je site verwijderd. Er wordt een back-up gemaakt. Doorgaan?"
+
+msgid "The files could not be deleted. Check the file permissions and try again."
+msgstr "De bestanden konden niet worden verwijderd. Controleer de bestandsrechten en probeer het opnieuw."
+
+msgid "File is too large to back up: %1$s, the limit is %2$s."
+msgstr "Bestand is te groot voor een back-up: %1$s, de limiet is %2$s."
+
+msgid "Segurium includes brute-force protection. Set the limits in the Brute-Force tab."
+msgstr "Segurium bevat brute-force bescherming. Stel de limieten in op de tab Brute-force."
+
+msgid "AIOS country blocking is a Premium feature and is not imported. Configure manually in the Geo Blocking tab."
+msgstr "AIOS landblokkering is een Premium functie en wordt niet geïmporteerd. Configureer handmatig op de tab Geo-blokkering."
+
+msgid "Segurium includes two-factor authentication. Turn it on in the 2FA tab, then each user sets it up again."
+msgstr "Segurium bevat twee-factor authenticatie. Schakel deze in op de tab 2FA, daarna stelt elke gebruiker 2FA opnieuw in."
+
+msgid "Solid Security country settings are not imported. Configure manually in the Geo Blocking tab."
+msgstr "De instellingen voor landblokkering van Solid Security worden niet geïmporteerd. Configureer handmatig op de tab Geo-blokkering."

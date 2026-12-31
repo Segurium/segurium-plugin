@@ -585,16 +585,42 @@ class Segurium_Storage {
 	/**
 	 * Store a gzipped + AES-256-GCM-encrypted snapshot in a bucket.
 	 *
-	 * @param string               $bucket            Bucket name.
-	 * @param string               $ref               Free-form identifier of the backed-up object.
-	 * @param string               $content           Plaintext bytes.
-	 * @param array<string, mixed> $extra_meta        Caller-provided metadata written to the sidecar.
-	 * @param int                  $compression_level gzencode level, 1..9 (default 6).
+	 * @param string               $bucket     Bucket name.
+	 * @param string               $ref        Free-form identifier of the backed-up object.
+	 * @param string               $content    Plaintext bytes.
+	 * @param array<string, mixed> $extra_meta Caller-provided metadata written to the sidecar.
 	 * @return string backup_id.
 	 * @throws Segurium_Storage_Exception On I/O / encryption failure.
 	 */
-	public static function backup_store( string $bucket, string $ref, string $content, array $extra_meta = array(), int $compression_level = 6 ): string {
-		return Segurium_Storage_Backup::store( $bucket, $ref, $content, $extra_meta, $compression_level );
+	public static function backup_store( string $bucket, string $ref, string $content, array $extra_meta = array() ): string {
+		return Segurium_Storage_Backup::store( $bucket, $ref, $content, $extra_meta );
+	}
+
+	/**
+	 * Store a snapshot of a file with bounded memory.
+	 *
+	 * @param string               $bucket          Bucket name.
+	 * @param string               $ref             Free-form identifier of the backed-up object.
+	 * @param string               $path            File to back up.
+	 * @param array<string, mixed> $extra_meta      Caller-provided metadata written to the sidecar.
+	 * @param string               $expected_sha256 Refuse a file whose bytes hash to something else.
+	 * @return string backup_id.
+	 * @throws Segurium_Storage_Exception On I/O / encryption failure, or a changed file.
+	 */
+	public static function backup_store_file( string $bucket, string $ref, string $path, array $extra_meta = array(), string $expected_sha256 = '' ): string {
+		return Segurium_Storage_Backup::store_file( $bucket, $ref, $path, $extra_meta, $expected_sha256 );
+	}
+
+	/**
+	 * Write a verified backup to a file with bounded memory.
+	 *
+	 * @param string $bucket    Bucket name.
+	 * @param string $backup_id Identifier returned by {@see backup_store()}.
+	 * @param string $target    File to write.
+	 * @return array{reason: ?string, sha256: string} See {@see Segurium_Storage_Backup::restore_to()}.
+	 */
+	public static function backup_restore_to( string $bucket, string $backup_id, string $target ): array {
+		return Segurium_Storage_Backup::restore_to( $bucket, $backup_id, $target );
 	}
 
 	/**
@@ -692,6 +718,15 @@ class Segurium_Storage {
 	 */
 	public static function backup_simulate_rotation( string $bucket, array $pending_sizes ): array {
 		return Segurium_Storage_Backup::simulate_rotation( $bucket, $pending_sizes );
+	}
+
+	/**
+	 * Byte cap of a bucket, which is also the largest file it can hold.
+	 *
+	 * @param string $bucket Bucket name.
+	 */
+	public static function backup_max_bytes( string $bucket ): int {
+		return Segurium_Storage_Backup::bucket_caps( $bucket )['max_bytes'];
 	}
 
 	// -- Layer 2 helper: IP list -------------------------------------------

@@ -2,10 +2,10 @@
 # This file is distributed under the GPL-2.0-or-later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Segurium – Free Malware Removal & Auto Cleanup for Hacked Websites, Antivirus Scanner, Vulnerability Alerts 1.4.2\n"
+"Project-Id-Version: Segurium – Free Malware Removal & Auto Cleanup for Hacked Websites, Antivirus Scanner, Vulnerability Alerts 1.8.2\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/segurium\n"
 "POT-Creation-Date: 2026-09-16T03:33:34+00:00\n"
-"PO-Revision-Date: 2026-09-17 12:00+0000\n"
+"PO-Revision-Date: 2026-12-29 04:31+0000\n"
 "Last-Translator: Segurium <hello@segurium.com>\n"
 "Language-Team: Slovak <sk@li.org>\n"
 "Language: sk_SK\n"
@@ -4872,3 +4872,80 @@ msgstr "Zrušené"
 
 msgid "plus VAT where it applies"
 msgstr "plus DPH, ak sa uplatňuje"
+
+#. translators: %s: PHP error message, in English.
+#, php-format
+msgid "PHP stopped with a fatal error: %s"
+msgstr "PHP skončilo s fatálnou chybou: %s"
+
+msgid "Too many files to track."
+msgstr "Príliš veľa súborov na sledovanie."
+
+msgid "Cannot read the folder."
+msgstr "Priečinok sa nedá prečítať."
+
+msgid "Scheduled tasks can run."
+msgstr "Naplánované úlohy sa môžu spúšťať."
+
+msgid "Requires DISABLE_WP_CRON to stay off, or a system cron job."
+msgstr "Vyžaduje, aby DISABLE_WP_CRON zostala vypnutá, alebo systémovú úlohu cron."
+
+msgid "WordPress cannot reach wp-cron.php. Ask your host to allow it."
+msgstr "WordPress sa nedokáže dostať k wp-cron.php. Požiadajte poskytovateľa hostingu, aby to povolil."
+
+msgid "WP-Cron works"
+msgstr "WP-Cron funguje"
+
+msgid "Delete without a backup?"
+msgstr "Odstrániť bez zálohy?"
+
+#. translators: %s: size limit, for example 200 MB. A list of files follows.
+#, php-format
+msgid "Too large to back up (limit: %s). Deleting is permanent: Restore will not be available."
+msgstr "Príliš veľké na zálohovanie (limit: %s). Odstránenie je trvalé: obnovenie nebude dostupné."
+
+msgid "Must-use plugins"
+msgstr "Povinné pluginy (must-use)"
+
+msgid "WordPress loads these files on every request."
+msgstr "WordPress tieto súbory načítava pri každej požiadavke."
+
+msgid "No changes"
+msgstr "Žiadne zmeny"
+
+#. translators: marker on a file that appeared in the must-use plugins folder
+msgid "New"
+msgstr "Nové"
+
+#. translators: marker on a file of the must-use plugins folder whose content changed
+msgid "Changed"
+msgstr "Zmenené"
+
+#. translators: button that accepts the listed file changes as the expected state
+msgid "Accept"
+msgstr "Prijať"
+
+#. translators: %s: plugin or theme name
+#, php-format
+msgid "%s will be deleted from your site. A backup will be created. Continue?"
+msgstr "%s bude odstránené z vašej webovej stránky. Vytvorí sa záloha. Pokračovať?"
+
+msgid "The files could not be deleted. Check the file permissions and try again."
+msgstr "Súbory sa nepodarilo odstrániť. Skontrolujte oprávnenia súborov a skúste to znova."
+
+#. translators: 1: file size, for example 401 MB. 2: size limit, for example 200 MB.
+#, php-format
+msgid "File is too large to back up: %1$s, the limit is %2$s."
+msgstr "Súbor je príliš veľký na zálohovanie: %1$s, limit je %2$s."
+
+msgid "Segurium includes brute-force protection. Set the limits in the Brute-Force tab."
+msgstr "Segurium obsahuje ochranu pred útokmi hrubou silou. Limity nastavte na karte Hrubá sila."
+
+msgid "AIOS country blocking is a Premium feature and is not imported. Configure manually in the Geo Blocking tab."
+msgstr "Blokovanie krajín v AIOS je funkcia verzie Premium a neimportuje sa. Nastavte ho ručne na karte Geoblokovanie."
+
+msgid "Segurium includes two-factor authentication. Turn it on in the 2FA tab, then each user sets it up again."
+msgstr "Segurium obsahuje dvojfaktorové overenie. Zapnite ho na karte 2FA, potom si ho každý používateľ nastaví znova."
+
+msgid "Solid Security country settings are not imported. Configure manually in the Geo Blocking tab."
+msgstr "Nastavenia krajín zo Solid Security sa neimportujú. Nastavte ich ručne na karte Geoblokovanie."

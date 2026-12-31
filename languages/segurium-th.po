@@ -5,7 +5,7 @@ msgstr ""
 "Project-Id-Version: Segurium – Free Malware Removal & Antivirus Scanner, Hacked Website Cleanup, Firewall, 2FA 1.3.1\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/segurium\n"
 "POT-Creation-Date: 2026-09-03T03:34:35+00:00\n"
-"PO-Revision-Date: 2026-09-03 12:00+0000\n"
+"PO-Revision-Date: 2026-12-29 05:11+0000\n"
 "Last-Translator: Segurium <hello@segurium.com>\n"
 "Language-Team: Thai <th@li.org>\n"
 "Language: th\n"
@@ -4751,3 +4751,76 @@ msgstr "ยกเลิกแล้ว"
 
 msgid "plus VAT where it applies"
 msgstr "บวกภาษีมูลค่าเพิ่ม (ถ้ามี)"
+
+#. translators: %s: PHP error message, in English.
+msgid "PHP stopped with a fatal error: %s"
+msgstr "PHP หยุดทำงานด้วยข้อผิดพลาดร้ายแรง: %s"
+
+msgid "Too many files to track."
+msgstr "ไฟล์มากเกินกว่าจะติดตามได้"
+
+msgid "Cannot read the folder."
+msgstr "อ่านโฟลเดอร์ไม่ได้"
+
+msgid "Scheduled tasks can run."
+msgstr "งานตามกำหนดเวลาทำงานได้"
+
+msgid "Requires DISABLE_WP_CRON to stay off, or a system cron job."
+msgstr "ต้องให้ DISABLE_WP_CRON ปิดอยู่ หรือมี system cron job"
+
+msgid "WordPress cannot reach wp-cron.php. Ask your host to allow it."
+msgstr "WordPress ไปไม่ถึง wp-cron.php ขอให้โฮสต์ของคุณอนุญาต"
+
+msgid "WP-Cron works"
+msgstr "WP-Cron ทำงานได้"
+
+msgid "Delete without a backup?"
+msgstr "ลบโดยไม่สำรองข้อมูลหรือไม่?"
+
+#. translators: %s: size limit, for example 200 MB. A list of files follows.
+msgid "Too large to back up (limit: %s). Deleting is permanent: Restore will not be available."
+msgstr "ใหญ่เกินกว่าจะสำรองข้อมูลได้ (ขีดจำกัด: %s) การลบเป็นการถาวร: จะไม่สามารถกู้คืนได้"
+
+msgid "Must-use plugins"
+msgstr "ปลั๊กอินที่บังคับใช้ (Must-use)"
+
+msgid "WordPress loads these files on every request."
+msgstr "WordPress โหลดไฟล์เหล่านี้ทุกคำร้องขอ"
+
+msgid "No changes"
+msgstr "ไม่มีการเปลี่ยนแปลง"
+
+#. translators: marker on a file that appeared in the must-use plugins folder
+msgid "New"
+msgstr "ใหม่"
+
+#. translators: marker on a file of the must-use plugins folder whose content changed
+msgid "Changed"
+msgstr "เปลี่ยนแปลง"
+
+#. translators: button that accepts the listed file changes as the expected state
+msgid "Accept"
+msgstr "ยอมรับ"
+
+#. translators: %s: plugin or theme name
+msgid "%s will be deleted from your site. A backup will be created. Continue?"
+msgstr "%s จะถูกลบออกจากเว็บของคุณ ระบบจะสร้างข้อมูลสำรองไว้ ดำเนินการต่อหรือไม่?"
+
+msgid "The files could not be deleted. Check the file permissions and try again."
+msgstr "ลบไฟล์ไม่สำเร็จ ให้ตรวจสิทธิ์ของไฟล์แล้วลองอีกครั้ง"
+
+#. translators: 1: file size, for example 401 MB. 2: size limit, for example 200 MB.
+msgid "File is too large to back up: %1$s, the limit is %2$s."
+msgstr "ไฟล์ใหญ่เกินกว่าจะสำรองข้อมูลได้: %1$s ขีดจำกัดคือ %2$s"
+
+msgid "Segurium includes brute-force protection. Set the limits in the Brute-Force tab."
+msgstr "Segurium มีการป้องกันการเดารหัสผ่านในตัว ตั้งขีดจำกัดได้ในแท็บการเดารหัสผ่าน"
+
+msgid "AIOS country blocking is a Premium feature and is not imported. Configure manually in the Geo Blocking tab."
+msgstr "การปิดกั้นตามประเทศของ AIOS เป็นคุณสมบัติแบบ Premium และจะไม่ถูกนำเข้า ให้ตั้งค่าเองในแท็บการปิดกั้นตามพื้นที่"
+
+msgid "Segurium includes two-factor authentication. Turn it on in the 2FA tab, then each user sets it up again."
+msgstr "Segurium มีการยืนยันตัวตนสองชั้นในตัว เปิดใช้งานได้ในแท็บ 2FA จากนั้นให้ผู้ใช้แต่ละคนตั้งค่าใหม่อีกครั้ง"
+
+msgid "Solid Security country settings are not imported. Configure manually in the Geo Blocking tab."
+msgstr "การตั้งค่าประเทศของ Solid Security จะไม่ถูกนำเข้า ให้ตั้งค่าเองในแท็บการปิดกั้นตามพื้นที่"

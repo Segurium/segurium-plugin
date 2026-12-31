@@ -49,11 +49,21 @@ function segurium_send_json( $response, $status_code = null ) {
 		header( 'X-Segurium-Envelope: v' . (string) SEGURIUM_AJAX_ENVELOPE_VERSION );
 	}
 
-	echo SEGURIUM_AJAX_ENVELOPE_BEGIN; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
-	echo wp_json_encode( $response ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
-	echo SEGURIUM_AJAX_ENVELOPE_END; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+	segurium_echo_envelope( $response );
 
 	wp_die( '', '', array( 'response' => null ) );
+}
+
+/**
+ * Print a payload between the sentinel markers. One echo, so running out of
+ * memory while encoding leaves no half envelope in the output.
+ *
+ * @param array|object|null $response Payload to encode.
+ * @return void
+ */
+function segurium_echo_envelope( $response ) {
+	echo SEGURIUM_AJAX_ENVELOPE_BEGIN . wp_json_encode( $response ) . SEGURIUM_AJAX_ENVELOPE_END; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+	Segurium_Ajax_Fatal::answered();
 }
 
 /**

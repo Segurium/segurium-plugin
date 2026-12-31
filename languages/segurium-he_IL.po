@@ -5,7 +5,7 @@ msgstr ""
 "Project-Id-Version: Segurium – Free Malware Removal & Antivirus Scanner, Hacked Website Cleanup, Firewall, 2FA 1.3.1\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/segurium\n"
 "POT-Creation-Date: 2026-09-02T15:38:54+00:00\n"
-"PO-Revision-Date: 2026-09-03 12:00+0000\n"
+"PO-Revision-Date: 2026-12-29 04:31+0000\n"
 "Last-Translator: Segurium <hello@segurium.com>\n"
 "Language-Team: Hebrew <he@li.org>\n"
 "Language: he_IL\n"
@@ -4754,3 +4754,69 @@ msgstr "בוטל"
 
 msgid "plus VAT where it applies"
 msgstr "בתוספת מע״מ, אם חל"
+
+msgid "PHP stopped with a fatal error: %s"
+msgstr "PHP נעצר עם שגיאה חמורה: %s"
+
+msgid "Too many files to track."
+msgstr "יותר מדי קבצים למעקב."
+
+msgid "Cannot read the folder."
+msgstr "לא ניתן לקרוא את התיקייה."
+
+msgid "Scheduled tasks can run."
+msgstr "ניתן להריץ משימות מתוזמנות."
+
+msgid "Requires DISABLE_WP_CRON to stay off, or a system cron job."
+msgstr "דורש ש-DISABLE_WP_CRON יישאר מכובה, או משימת cron במערכת."
+
+msgid "WordPress cannot reach wp-cron.php. Ask your host to allow it."
+msgstr "WordPress לא מצליח להגיע אל wp-cron.php. יש לבקש מספק האחסון לאפשר זאת."
+
+msgid "WP-Cron works"
+msgstr "WP-Cron פועל"
+
+msgid "Delete without a backup?"
+msgstr "למחוק ללא גיבוי?"
+
+msgid "Too large to back up (limit: %s). Deleting is permanent: Restore will not be available."
+msgstr "גדול מדי לגיבוי (מגבלה: %s). המחיקה סופית: שחזור לא יהיה זמין."
+
+msgid "Must-use plugins"
+msgstr "תוספים חובה"
+
+msgid "WordPress loads these files on every request."
+msgstr "WordPress טוען את הקבצים האלה בכל בקשה."
+
+msgid "No changes"
+msgstr "אין שינויים"
+
+msgid "New"
+msgstr "חדש"
+
+msgid "Changed"
+msgstr "שונה"
+
+msgid "Accept"
+msgstr "אישור"
+
+msgid "%s will be deleted from your site. A backup will be created. Continue?"
+msgstr "%s יימחק מהאתר. ייווצר גיבוי. להמשיך?"
+
+msgid "The files could not be deleted. Check the file permissions and try again."
+msgstr "לא ניתן היה למחוק את הקבצים. יש לבדוק את הרשאות הקבצים ולנסות שוב."
+
+msgid "File is too large to back up: %1$s, the limit is %2$s."
+msgstr "הקובץ גדול מדי לגיבוי: %1$s, המגבלה היא %2$s."
+
+msgid "Segurium includes brute-force protection. Set the limits in the Brute-Force tab."
+msgstr "ב-Segurium כלולה הגנה מפני ניחוש סיסמאות. יש להגדיר את המגבלות בלשונית ניחוש הסיסמאות."
+
+msgid "AIOS country blocking is a Premium feature and is not imported. Configure manually in the Geo Blocking tab."
+msgstr "חסימת המדינות של AIOS היא יכולת Premium ואינה מיובאת. יש להגדיר ידנית בלשונית החסימה הגאוגרפית."
+
+msgid "Segurium includes two-factor authentication. Turn it on in the 2FA tab, then each user sets it up again."
+msgstr "ב-Segurium כלול אימות דו-שלבי. יש להפעיל אותו בלשונית 2FA, ולאחר מכן כל משתמש מגדיר אותו מחדש."
+
+msgid "Solid Security country settings are not imported. Configure manually in the Geo Blocking tab."
+msgstr "הגדרות המדינות של Solid Security אינן מיובאות. יש להגדיר ידנית בלשונית החסימה הגאוגרפית."

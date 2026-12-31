@@ -14,9 +14,9 @@
  * delete is then skipped). This is acceptable for WordPress plugin/theme
  * trees, which are plain file sets.
  *
- * Size gate — we cap the uncompressed tar at 100 MB because that is the
- * peak memory footprint during encryption. Larger components are refused
- * with a `too_large` WP_Error so we never silently OOM the site.
+ * Size gate — the uncompressed tar is capped at 100 MB, because PharData holds
+ * two more copies in the system temp directory while it packs. Larger
+ * components are refused with a `too_large` WP_Error.
  *
  * @package Segurium
  */
@@ -32,7 +32,6 @@ class Segurium_Component_Backup {
 
 	const BUCKET                = 'component';
 	const DEFAULT_MAX_TAR_BYTES = 104857600; // 100 MB — gate on uncompressed tar size.
-	const GZIP_SPEED_LEVEL      = 1;         // Ratio traded for throughput; encryption dominates CPU anyway.
 
 	// PharData exception texts on PHP 7.4 to 8.3. Quoted paths come from the component, so only the fixed parts match.
 	const PACK_ERROR_PATTERNS = array(
@@ -119,27 +118,19 @@ class Segurium_Component_Backup {
 			);
 		}
 
-		$payload = Segurium_Fs::read( $tar_path );
-		Segurium_Fs::delete( $tar_path );
-
-		if ( false === $payload ) {
-			return new WP_Error( 'read_failed', __( 'Failed to read packed component archive.', 'segurium' ) );
+		$meta = array(
+			'component_type' => $type,
+			'component_slug' => $slug,
+			'tar_bytes'      => $tar_size,
+			'archive_format' => 'tar',
+			'action'         => 'component_deleted',
+		);
+		if ( 'plugin' === $type ) {
+			$meta['activation'] = self::plugin_activation( $slug );
 		}
 
 		try {
-			$backup_id = Segurium_Storage::backup_store(
-				self::BUCKET,
-				$type . '/' . $slug,
-				$payload,
-				array(
-					'component_type' => $type,
-					'component_slug' => $slug,
-					'tar_bytes'      => $tar_size,
-					'archive_format' => 'tar',
-					'action'         => 'component_deleted',
-				),
-				self::GZIP_SPEED_LEVEL
-			);
+			$backup_id = Segurium_Storage::backup_store_file( self::BUCKET, $type . '/' . $slug, $tar_path, $meta );
 		} catch ( Segurium_Storage_Exception $e ) {
 			return new WP_Error(
 				'encrypt_failed',
@@ -149,6 +140,8 @@ class Segurium_Component_Backup {
 					$e->getMessage()
 				)
 			);
+		} finally {
+			Segurium_Fs::delete( $tar_path );
 		}
 
 		$sgbk_path = Segurium_Storage_Backup::file_path( self::BUCKET, $backup_id );
@@ -161,13 +154,50 @@ class Segurium_Component_Backup {
 	}
 
 	/**
+	 * How the plugin was activated when the backup was taken.
+	 *
+	 * @param string $backup_id Identifier returned by {@see create()}.
+	 * @return string network|site|none, or '' when the backup holds no record.
+	 */
+	public function activation( $backup_id ) {
+		foreach ( Segurium_Storage::backup_list( self::BUCKET ) as $meta ) {
+			if ( ( $meta['backup_id'] ?? '' ) === $backup_id ) {
+				return (string) ( $meta['activation'] ?? '' );
+			}
+		}
+		return '';
+	}
+
+	/**
+	 * Where the plugin is active now.
+	 *
+	 * @param string $slug Plugin directory name.
+	 * @return string network|site|none
+	 */
+	private static function plugin_activation( string $slug ): string {
+		$active = array(
+			'network' => array_keys( (array) get_site_option( 'active_sitewide_plugins', array() ) ),
+			'site'    => (array) Segurium_Storage::setting_get( 'active_plugins', array() ),
+		);
+		foreach ( $active as $scope => $files ) {
+			foreach ( $files as $file ) {
+				if ( 0 === strpos( (string) $file, $slug . '/' ) ) {
+					return $scope;
+				}
+			}
+		}
+		return 'none';
+	}
+
+	/**
 	 * Decrypt an archive and extract it to $restore_to's parent directory.
 	 *
-	 * @param string $backup_id  Identifier returned by {@see create()}.
-	 * @param string $restore_to Absolute path where the component should reappear.
+	 * @param string $backup_id    Identifier returned by {@see create()}.
+	 * @param string $restore_to   Absolute path where the component should reappear.
+	 * @param bool   $only_missing Leave files that are still on disk alone.
 	 * @return true|WP_Error
 	 */
-	public function restore( $backup_id, $restore_to ) {
+	public function restore( $backup_id, $restore_to, $only_missing = false ) {
 		if ( ! is_string( $backup_id ) || '' === $backup_id ) {
 			return new WP_Error( 'invalid_backup_id', __( 'Invalid backup identifier.', 'segurium' ) );
 		}
@@ -175,24 +205,21 @@ class Segurium_Component_Backup {
 			return new WP_Error( 'phar_unavailable', __( 'The PHP Phar extension is required for component backups.', 'segurium' ) );
 		}
 
-		$plaintext = Segurium_Storage::backup_restore( self::BUCKET, $backup_id );
-		if ( null === $plaintext ) {
-			return new WP_Error(
-				'backup_not_found',
-				__( 'Backup archive not found or failed integrity check.', 'segurium' )
-			);
-		}
-
 		$tar_path = self::allocate_tmp_path( 'tar' );
 		if ( is_wp_error( $tar_path ) ) {
 			return $tar_path;
 		}
-		// Stage via the shared atomic writer: the short-lived tar lands in
-		// wp_upload_dir()/segurium-data/tmp (allocate_tmp_path), never the
-		// plugin folder, and is removed before return.
-		if ( ! Segurium_Storage_Fs::atomic_put( $tar_path, $plaintext ) ) {
-			Segurium_Fs::delete( $tar_path );
+		// The short-lived tar lands in wp_upload_dir()/segurium-data/tmp
+		// (allocate_tmp_path), never the plugin folder, and is removed before return.
+		$reason = Segurium_Storage::backup_restore_to( self::BUCKET, $backup_id, $tar_path )['reason'];
+		if ( 'write_failed' === $reason || 'mkdir_failed' === $reason ) {
 			return new WP_Error( 'write_failed', __( 'Failed to stage backup for extraction.', 'segurium' ) );
+		}
+		if ( null !== $reason ) {
+			return new WP_Error(
+				'backup_not_found',
+				__( 'Backup archive not found or failed integrity check.', 'segurium' )
+			);
 		}
 
 		if ( ! is_dir( $restore_to ) && ! wp_mkdir_p( $restore_to ) ) {
@@ -205,7 +232,10 @@ class Segurium_Component_Backup {
 		// a partial leftover from a failed attempt does not block the restore.
 		try {
 			$archive = new PharData( $tar_path );
-			$archive->extractTo( $restore_to, null, true );
+			$entries = $only_missing ? self::missing_entries( $archive, $restore_to ) : null;
+			if ( array() !== $entries ) {
+				$archive->extractTo( $restore_to, $entries, true );
+			}
 			unset( $archive );
 		} catch ( Exception $e ) {
 			Segurium_Fs::delete( $tar_path );
@@ -222,6 +252,26 @@ class Segurium_Component_Backup {
 		Segurium_Fs::delete( $tar_path );
 
 		return true;
+	}
+
+	/**
+	 * Archive entries that are absent from a directory.
+	 *
+	 * @param PharData $archive Opened archive.
+	 * @param string   $dir     Directory to compare with.
+	 * @return string[]
+	 */
+	private static function missing_entries( PharData $archive, string $dir ): array {
+		$missing = array();
+		$entries = new RecursiveIteratorIterator( $archive );
+		foreach ( $entries as $entry ) {
+			$path = str_replace( '\\', '/', $entries->getSubPathname() );
+			clearstatcache( true, $dir . '/' . $path );
+			if ( ! file_exists( $dir . '/' . $path ) ) {
+				$missing[] = $path;
+			}
+		}
+		return $missing;
 	}
 
 	/**

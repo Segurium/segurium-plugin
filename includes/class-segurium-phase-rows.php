@@ -189,6 +189,10 @@ class Segurium_Phase_Rows {
 				unset( $phases[ $i ]['counters']['items'], $phases[ $i ]['counters']['uploaded'] );
 			} elseif ( Segurium_Scan_Phase_Database::ID === $phase['id'] ) {
 				$phases[ $i ]['counters'] = Segurium_Scan_Phase_Database::totals( (array) $phase['counters'] );
+			} elseif ( Segurium_Scan_Phase_Files::ID === $phase['id'] && Segurium_Scan_Run::PHASE_DONE === $phase['status'] && isset( $phase['counters']['files_found'] ) ) {
+				$counters = $phase['counters'];
+				// The stored count leaves out paths the walker skipped before hashing.
+				$phases[ $i ]['counters']['files_found'] = $counters['files_scanned'] + $counters['files_failed'] + $counters['files_skipped'];
 			}
 		}
 

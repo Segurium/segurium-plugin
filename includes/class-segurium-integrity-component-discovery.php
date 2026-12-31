@@ -36,16 +36,18 @@ class Segurium_Integrity_Component_Discovery {
 	/**
 	 * Constructor.
 	 *
-	 * @param string $base_path        WordPress installation root.
-	 * @param array  $exclude_patterns User-defined exclusion patterns.
+	 * @param string      $base_path        WordPress installation root.
+	 * @param array       $exclude_patterns User-defined exclusion patterns.
+	 * @param string|null $mu_dir           Must-use plugins folder; null for the one WordPress loads.
 	 */
-	public function __construct( $base_path, $exclude_patterns = array() ) {
+	public function __construct( $base_path, $exclude_patterns = array(), $mu_dir = null ) {
 		$this->base_path = rtrim( $base_path, '/' );
-		$this->integrity = new Segurium_Integrity( $this->base_path, $exclude_patterns );
+		$this->integrity = new Segurium_Integrity( $this->base_path, $exclude_patterns, $mu_dir );
 	}
 
 	/**
-	 * Discover all WordPress components (core, plugins, themes).
+	 * Discover all WordPress components (core, plugins, themes) and the
+	 * must-use folder, one entry for the whole folder.
 	 *
 	 * @return array Queue of component descriptors.
 	 */
@@ -84,6 +86,15 @@ class Segurium_Integrity_Component_Discovery {
 				'slug'    => $slug,
 				'name'    => $theme_name ? $theme_name : $slug,
 				'version' => $theme_version ? $theme_version : '',
+			);
+		}
+
+		if ( $this->integrity->has_mu_plugin_files() ) {
+			$queue[] = array(
+				'type'    => Segurium_Integrity_Mu_Baseline::COMPONENT_TYPE,
+				'slug'    => Segurium_Integrity_Mu_Baseline::COMPONENT_SLUG,
+				'name'    => Segurium_Integrity_Mu_Baseline::COMPONENT_SLUG,
+				'version' => '',
 			);
 		}
 
@@ -229,9 +240,9 @@ class Segurium_Integrity_Component_Discovery {
 	/**
 	 * Collect file hashes for a specific component.
 	 *
-	 * @param string $type Component type (core, plugin, theme).
+	 * @param string $type Component type (core, plugin, theme, mu-plugin).
 	 * @param string $slug Component slug.
-	 * @return array List of path/sha256 pairs.
+	 * @return array|null List of path/sha256 pairs; null when the must-use folder cannot be opened.
 	 */
 	public function collect_hashes( $type, $slug ) {
 		switch ( $type ) {
@@ -241,6 +252,8 @@ class Segurium_Integrity_Component_Discovery {
 				return $this->integrity->collect_plugin_hashes( $slug );
 			case 'theme':
 				return $this->integrity->collect_theme_hashes( $slug );
+			case Segurium_Integrity_Mu_Baseline::COMPONENT_TYPE:
+				return $this->integrity->collect_mu_plugin_hashes( Segurium_Integrity_Mu_Baseline::max_files() );
 		}
 		return array();
 	}

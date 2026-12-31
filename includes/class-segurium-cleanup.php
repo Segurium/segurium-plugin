@@ -98,16 +98,17 @@ final class Segurium_Cleanup {
 			return self::fail( 'hash_mismatch', __( 'File has been modified since scan. Re-scan first.', 'segurium' ) );
 		}
 
-		$original_content = Segurium_Fs::read( $abs_path );
+		// The cloud takes no body over the ceiling, so a bigger file is never read whole.
+		$original_content = Segurium_Fs::size( $abs_path ) > Segurium_CTI_Client::MAX_CLEANUP_UPLOAD_BYTES ? '' : Segurium_Fs::read( $abs_path );
 		if ( false === $original_content ) {
 			return self::fail( 'backup_read_failed', __( 'Failed to read file for backup.', 'segurium' ) );
 		}
 
 		try {
-			$backup_id = Segurium_Storage::backup_store(
+			$backup_id = Segurium_Storage::backup_store_file(
 				'malware',
 				$abs_path,
-				$original_content,
+				$abs_path,
 				array(
 					'original_path' => $abs_path,
 					'sha256'        => $sha256,
@@ -115,7 +116,8 @@ final class Segurium_Cleanup {
 					'action'        => 'cleaned',
 					'scan_id'       => $scan_id,
 					'actor'         => $actor,
-				)
+				),
+				(string) $sha256
 			);
 		} catch ( Segurium_Storage_Exception $e ) {
 			return self::fail( 'backup_store_failed', __( 'Failed to create backup.', 'segurium' ), $e );
@@ -245,11 +247,11 @@ final class Segurium_Cleanup {
 			return self::fail( 'verdict_not_cleanable', __( 'Verdict has no defined cleanup recipe.', 'segurium' ) );
 		}
 
-		$original = Segurium_Fs::read( $abs_path );
-		if ( false === $original ) {
+		$current_hash = Segurium_Fs::hash_file( 'sha256', $abs_path );
+		if ( false === $current_hash ) {
 			return self::fail( 'backup_read_failed', __( 'Failed to read file for backup.', 'segurium' ) );
 		}
-		if ( ! hash_equals( (string) $sha256, hash( 'sha256', $original ) ) ) {
+		if ( ! hash_equals( (string) $sha256, $current_hash ) ) {
 			return self::fail( 'hash_mismatch', __( 'File has been modified since scan. Re-scan first.', 'segurium' ) );
 		}
 
@@ -263,10 +265,10 @@ final class Segurium_Cleanup {
 		$backup_id = $backup_index[ $index_key ] ?? '';
 		if ( '' === $backup_id || ! Segurium_Storage::backup_exists( 'malware', $backup_id ) ) {
 			try {
-				$backup_id = Segurium_Storage::backup_store(
+				$backup_id = Segurium_Storage::backup_store_file(
 					'malware',
 					$abs_path,
-					$original,
+					$abs_path,
 					array_merge(
 						$extra,
 						array(
@@ -276,7 +278,8 @@ final class Segurium_Cleanup {
 							'action'        => 'cleaned',
 							'actor'         => (string) $actor,
 						)
-					)
+					),
+					(string) $sha256
 				);
 			} catch ( Segurium_Storage_Exception $e ) {
 				return self::fail( 'backup_store_failed', __( 'Failed to create backup.', 'segurium' ), $e );

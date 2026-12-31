@@ -13,6 +13,8 @@
  *   bytes 17..N-16 : ciphertext
  *   bytes N-16..N  : GCM tag (16 bytes)
  *
+ * Version 0x02 is the chunked layout of {@see Segurium_Storage_Stream}.
+ *
  * The fixed key hides file payloads from on-host scanners, not from readers
  * of the code; a bucket of site data takes the key of the install from
  * {@see Segurium_Storage_Key}.
@@ -74,32 +76,47 @@ class Segurium_Storage_Crypto {
 	 * @return string|null Ciphertext envelope, or null on failure.
 	 */
 	public static function encrypt( string $plaintext, ?string $backend = null, ?string $key = null ): ?string {
-		$key     = $key ?? self::key();
-		$backend = $backend ?? self::backend();
 		try {
 			$nonce = random_bytes( self::NONCE_LEN );
 		} catch ( Exception $e ) {
 			Segurium_Debug::log( 'Segurium: random_bytes failed for backup nonce: ' . $e->getMessage() );
 			return null;
 		}
+		$body = self::seal( $plaintext, $nonce, $key, $backend );
+		if ( null === $body ) {
+			return null;
+		}
+
+		return self::MAGIC . chr( self::VERSION ) . $nonce . $body;
+	}
+
+	/**
+	 * Encrypt one message under a nonce the caller never reuses with the key.
+	 *
+	 * @param string      $plaintext Bytes to protect.
+	 * @param string      $nonce     NONCE_LEN bytes.
+	 * @param string|null $key       32-byte key; defaults to the fixed key.
+	 * @param string|null $backend   Force a backend; defaults to {@see backend()}.
+	 * @return string|null Ciphertext and tag, or null on failure.
+	 */
+	public static function seal( string $plaintext, string $nonce, ?string $key = null, ?string $backend = null ): ?string {
+		$key     = $key ?? self::key();
+		$backend = $backend ?? self::backend();
 
 		if ( self::BACKEND_SODIUM === $backend ) {
 			if ( ! self::sodium_available() ) {
 				Segurium_Debug::log( 'Segurium: sodium backend requested but unavailable' );
 				return null;
 			}
-			$body = sodium_crypto_aead_aes256gcm_encrypt( $plaintext, '', $nonce, $key );
-		} else {
-			$tag    = '';
-			$cipher = openssl_encrypt( $plaintext, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $nonce, $tag, '', self::TAG_LEN );
-			if ( false === $cipher ) {
-				Segurium_Debug::log( 'Segurium: openssl_encrypt failed: ' . openssl_error_string() );
-				return null;
-			}
-			$body = $cipher . $tag;
+			return sodium_crypto_aead_aes256gcm_encrypt( $plaintext, '', $nonce, $key );
 		}
-
-		return self::MAGIC . chr( self::VERSION ) . $nonce . $body;
+		$tag    = '';
+		$cipher = openssl_encrypt( $plaintext, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $nonce, $tag, '', self::TAG_LEN );
+		if ( false === $cipher ) {
+			Segurium_Debug::log( 'Segurium: openssl_encrypt failed: ' . openssl_error_string() );
+			return null;
+		}
+		return $cipher . $tag;
 	}
 
 	/**
@@ -121,9 +138,20 @@ class Segurium_Storage_Crypto {
 		if ( self::VERSION !== ord( $cipher[4] ) ) {
 			return null;
 		}
+		return self::open( substr( $cipher, self::HEADER_LEN ), substr( $cipher, 5, self::NONCE_LEN ), $key, $backend );
+	}
+
+	/**
+	 * Decrypt one message of {@see seal()}.
+	 *
+	 * @param string      $body    Ciphertext and tag.
+	 * @param string      $nonce   Nonce the message was sealed under.
+	 * @param string|null $key     32-byte key; defaults to the fixed key.
+	 * @param string|null $backend Force a backend; defaults to {@see backend()}.
+	 * @return string|null Plaintext, or null when the tag fails to verify.
+	 */
+	public static function open( string $body, string $nonce, ?string $key = null, ?string $backend = null ): ?string {
 		$key     = $key ?? self::key();
-		$nonce   = substr( $cipher, 5, self::NONCE_LEN );
-		$body    = substr( $cipher, self::HEADER_LEN );
 		$backend = $backend ?? self::backend();
 
 		if ( self::BACKEND_SODIUM === $backend && self::sodium_available() ) {

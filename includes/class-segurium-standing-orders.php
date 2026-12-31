@@ -552,7 +552,7 @@ final class Segurium_Standing_Orders {
 				if ( isset( $candidate['sha256'] ) ) {
 					$ignored = $skip['lists']->is_hash_ignored( $rel, $candidate['sha256'] );
 				} else {
-					$ignored = self::excluded( $skip['excluded'], $rel )
+					$ignored = Segurium_Scanner::path_excluded( $skip['excluded'], $rel )
 						|| ( isset( $skip['pinned'][ $rel ] ) && self::mark( $orders[ $id ], $rel ) === 'ignored:' . $candidate['stamp'] );
 				}
 				if ( $ignored ) {
@@ -563,24 +563,6 @@ final class Segurium_Standing_Orders {
 			}
 			$plans[ $id ]['candidates'] = $keep;
 		}
-	}
-
-	/**
-	 * The scanner prunes a matching folder, so every ancestor counts.
-	 *
-	 * @param string[] $compiled Output of Segurium_Scanner::compile_patterns().
-	 * @param string   $rel      Site-relative path.
-	 * @return bool
-	 */
-	private static function excluded( array $compiled, string $rel ): bool {
-		for ( $path = $rel; '' !== $path && '.' !== $path; $path = dirname( $path ) ) {
-			foreach ( $compiled as $regex ) {
-				if ( preg_match( $regex, $path ) ) {
-					return true;
-				}
-			}
-		}
-		return false;
 	}
 
 	/**

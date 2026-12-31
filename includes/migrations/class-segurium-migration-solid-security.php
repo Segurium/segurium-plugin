@@ -56,9 +56,9 @@ class Segurium_Migration_Solid_Security extends Segurium_Migration_Source {
 	public function preview() {
 		return array(
 			$this->preview_ip_bans(),
-			$this->make_item( 'brute_force', __( 'Brute Force Protection', 'segurium' ), 0, 'pending_feature', '', __( 'Segurium brute force protection (planned)', 'segurium' ) ),
-			$this->make_item( '2fa', __( 'Two-Factor Authentication', 'segurium' ), 0, 'pending_feature', '', __( 'Segurium 2FA (planned)', 'segurium' ) ),
-			$this->make_item( 'geo_countries', __( 'Country Blocking', 'segurium' ), 0, 'skip', '', __( 'Solid Security stores country blocks in the cloud dashboard. Configure manually in the Geo Blocking tab.', 'segurium' ) ),
+			$this->make_item( 'brute_force', __( 'Brute Force Protection', 'segurium' ), 0, 'skip', '', __( 'Segurium includes brute-force protection. Set the limits in the Brute-Force tab.', 'segurium' ) ),
+			$this->make_item( '2fa', __( 'Two-Factor Authentication', 'segurium' ), 0, 'skip', '', __( 'Segurium includes two-factor authentication. Turn it on in the 2FA tab, then each user sets it up again.', 'segurium' ) ),
+			$this->make_item( 'geo_countries', __( 'Country Blocking', 'segurium' ), 0, 'skip', '', __( 'Solid Security country settings are not imported. Configure manually in the Geo Blocking tab.', 'segurium' ) ),
 		);
 	}
 

@@ -6,7 +6,7 @@ msgstr ""
 "Project-Id-Version: Segurium 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/segurium\n"
 "POT-Creation-Date: 2026-05-05T01:13:34+02:00\n"
-"PO-Revision-Date: 2026-09-03 03:35+0000\n"
+"PO-Revision-Date: 2026-12-29 04:31+0000\n"
 "Language: uk\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -5235,3 +5235,80 @@ msgstr "Скасовано"
 
 msgid "plus VAT where it applies"
 msgstr "плюс ПДВ, якщо застосовується"
+
+#. translators: %s: PHP error message, in English.
+#, php-format
+msgid "PHP stopped with a fatal error: %s"
+msgstr "PHP зупинився з фатальною помилкою: %s"
+
+msgid "Too many files to track."
+msgstr "Забагато файлів для відстеження."
+
+msgid "Cannot read the folder."
+msgstr "Не вдається прочитати теку."
+
+msgid "Scheduled tasks can run."
+msgstr "Заплановані завдання можуть виконуватися."
+
+msgid "Requires DISABLE_WP_CRON to stay off, or a system cron job."
+msgstr "Потребує, щоб DISABLE_WP_CRON залишався вимкненим, або системного завдання cron."
+
+msgid "WordPress cannot reach wp-cron.php. Ask your host to allow it."
+msgstr "WordPress не може отримати доступ до wp-cron.php. Попросіть свій хостинг дозволити це."
+
+msgid "WP-Cron works"
+msgstr "WP-Cron працює"
+
+msgid "Delete without a backup?"
+msgstr "Видалити без резервної копії?"
+
+#. translators: %s: size limit, for example 200 MB. A list of files follows.
+#, php-format
+msgid "Too large to back up (limit: %s). Deleting is permanent: Restore will not be available."
+msgstr "Завеликий для резервного копіювання (ліміт: %s). Видалення є остаточним: відновлення буде недоступне."
+
+msgid "Must-use plugins"
+msgstr "Обов’язкові плагіни (must-use)"
+
+msgid "WordPress loads these files on every request."
+msgstr "WordPress завантажує ці файли під час кожного запиту."
+
+msgid "No changes"
+msgstr "Без змін"
+
+#. translators: marker on a file that appeared in the must-use plugins folder
+msgid "New"
+msgstr "Новий"
+
+#. translators: marker on a file of the must-use plugins folder whose content changed
+msgid "Changed"
+msgstr "Змінений"
+
+#. translators: button that accepts the listed file changes as the expected state
+msgid "Accept"
+msgstr "Прийняти"
+
+#. translators: %s: plugin or theme name
+#, php-format
+msgid "%s will be deleted from your site. A backup will be created. Continue?"
+msgstr "%s буде видалено з вашого сайту. Буде створено резервну копію. Продовжити?"
+
+msgid "The files could not be deleted. Check the file permissions and try again."
+msgstr "Не вдалося видалити файли. Перевірте права доступу до файлів і повторіть спробу."
+
+#. translators: 1: file size, for example 401 MB. 2: size limit, for example 200 MB.
+#, php-format
+msgid "File is too large to back up: %1$s, the limit is %2$s."
+msgstr "Файл завеликий для резервного копіювання: %1$s, ліміт — %2$s."
+
+msgid "Segurium includes brute-force protection. Set the limits in the Brute-Force tab."
+msgstr "Segurium має вбудований захист від брут-форсу. Встановіть ліміти на вкладці «Брут-форс»."
+
+msgid "AIOS country blocking is a Premium feature and is not imported. Configure manually in the Geo Blocking tab."
+msgstr "Блокування країн AIOS — це функція Premium, і вона не імпортується. Налаштуйте вручну на вкладці «Геоблокування»."
+
+msgid "Segurium includes two-factor authentication. Turn it on in the 2FA tab, then each user sets it up again."
+msgstr "Segurium має вбудовану двофакторну автентифікацію. Увімкніть її на вкладці «2FA», після чого кожен користувач має налаштувати її заново."
+
+msgid "Solid Security country settings are not imported. Configure manually in the Geo Blocking tab."
+msgstr "Налаштування країн Solid Security не імпортуються. Налаштуйте вручну на вкладці «Геоблокування»."

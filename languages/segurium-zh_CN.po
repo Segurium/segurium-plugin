@@ -5,7 +5,7 @@ msgstr ""
 "Project-Id-Version: Segurium 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/segurium\n"
 "POT-Creation-Date: 2026-05-05T01:13:34+02:00\n"
-"PO-Revision-Date: 2026-09-03 03:34+0000\n"
+"PO-Revision-Date: 2026-12-29 04:31+0000\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "Language: zh_CN\n"
@@ -4827,6 +4827,71 @@ msgstr "%s 的登录会话"
 msgid "Signed in: %1$s, expires: %2$s"
 msgstr "登录时间：%1$s，过期时间：%2$s"
 
+#. translators: %s: PHP error message, in English.
+#, php-format
+msgid "PHP stopped with a fatal error: %s"
+msgstr "PHP 因致命错误停止运行：%s"
+
+msgid "Too many files to track."
+msgstr "需要追踪的文件过多。"
+
+msgid "Cannot read the folder."
+msgstr "无法读取该文件夹。"
+
+msgid "Scheduled tasks can run."
+msgstr "计划任务可以运行。"
+
+msgid "Requires DISABLE_WP_CRON to stay off, or a system cron job."
+msgstr "需要保持 DISABLE_WP_CRON 为关闭状态，或使用系统 cron 任务。"
+
+msgid "WordPress cannot reach wp-cron.php. Ask your host to allow it."
+msgstr "WordPress 无法访问 wp-cron.php。请要求您的主机服务商允许访问。"
+
+msgid "WP-Cron works"
+msgstr "WP-Cron 正常工作"
+
+msgid "Delete without a backup?"
+msgstr "不备份直接删除？"
+
+#. translators: %s: size limit, for example 200 MB. A list of files follows.
+#, php-format
+msgid "Too large to back up (limit: %s). Deleting is permanent: Restore will not be available."
+msgstr "文件过大，无法备份（上限：%s）。删除为永久操作：还原功能将不可用。"
+
+msgid "Must-use plugins"
+msgstr "强制使用插件"
+
+msgid "WordPress loads these files on every request."
+msgstr "WordPress 会在每次请求时加载这些文件。"
+
+msgid "No changes"
+msgstr "无变化"
+
+#. translators: marker on a file that appeared in the must-use plugins folder
+msgid "New"
+msgstr "新增"
+
+#. translators: marker on a file of the must-use plugins folder whose content changed
+msgid "Changed"
+msgstr "已更改"
+
+#. translators: button that accepts the listed file changes as the expected state
+msgid "Accept"
+msgstr "接受"
+
+#. translators: %s: plugin or theme name
+#, php-format
+msgid "%s will be deleted from your site. A backup will be created. Continue?"
+msgstr "%s 将从您的站点删除。系统将创建备份。是否继续？"
+
+msgid "The files could not be deleted. Check the file permissions and try again."
+msgstr "无法删除文件。请检查文件权限后再试一次。"
+
+#. translators: 1: file size, for example 401 MB. 2: size limit, for example 200 MB.
+#, php-format
+msgid "File is too large to back up: %1$s, the limit is %2$s."
+msgstr "文件过大，无法备份：%1$s，上限为 %2$s。"
+
 #. translators: %d: number of malicious files, scheduled tasks and database items queued for cleanup
 #, php-format
 msgid "This will attempt to clean %d detected issue(s). Each item is backed up before cleanup. An ended login session cannot be restored."
@@ -4858,3 +4923,15 @@ msgstr "已取消"
 
 msgid "plus VAT where it applies"
 msgstr "另加增值税（如适用）"
+
+msgid "Segurium includes brute-force protection. Set the limits in the Brute-Force tab."
+msgstr "Segurium 已包含暴力破解防护。请在「暴力破解」标签页中设置各项限制。"
+
+msgid "AIOS country blocking is a Premium feature and is not imported. Configure manually in the Geo Blocking tab."
+msgstr "AIOS 国家/地区封锁是 Premium 版功能，不会被导入。请在「地理位置封锁」标签页中手动配置。"
+
+msgid "Segurium includes two-factor authentication. Turn it on in the 2FA tab, then each user sets it up again."
+msgstr "Segurium 已包含双重身份验证。请在「2FA」标签页中启用，然后每位用户需重新进行设置。"
+
+msgid "Solid Security country settings are not imported. Configure manually in the Geo Blocking tab."
+msgstr "Solid Security 的国家/地区设置不会被导入。请在「地理位置封锁」标签页中手动配置。"

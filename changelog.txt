@@ -2,6 +2,12 @@
 
 The two most recent releases are in readme.txt.
 
+= 1.8.1 - 2026-12-20 =
+* Scan phases list shows placeholder rows while loading.
+* Cron and database scans run by default on new installs.
+* Stuck scan phases now fail quickly instead of blocking for hours.
+* Aborted scans report a clearer cause.
+
 = 1.8.0 - 2026-11-26 =
 * Browser uploads scan issue fixed.
 * Installer archives on the plugin and theme upload screen are checked by hash before install.

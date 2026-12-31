@@ -14,12 +14,21 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 class Segurium_Integrity {
 
+	const CONTENT_GUARD_PATTERN = '/^wp-content\/(?!plugins\/|themes\/)/';
+
 	/**
 	 * WordPress installation root path.
 	 *
 	 * @var string
 	 */
 	private $base_path;
+
+	/**
+	 * Must-use plugins folder.
+	 *
+	 * @var string
+	 */
+	private $mu_dir;
 
 	/**
 	 * Compiled user exclusion regex patterns.
@@ -127,7 +136,7 @@ class Segurium_Integrity {
 		'/^[^\/]+\.(ico|png|jpg|jpeg|gif|svg|webp)$/i',
 		// Guard against touching wp-content via the core component, but leave
 		// plugin/theme files (scanned as their own components) to normal rules.
-		'/^wp-content\/(?!plugins\/|themes\/)/',
+		self::CONTENT_GUARD_PATTERN,
 		// Third-party root loaders and vendor artifacts
 		// (auto_prepend_file targets fatal the site when deleted).
 		// Root-anchored on purpose: the same basenames nested inside a
@@ -159,12 +168,17 @@ class Segurium_Integrity {
 	/**
 	 * Constructor.
 	 *
-	 * @param string $base_path       WordPress installation root.
-	 * @param array  $user_exclusions User-defined exclusion patterns.
+	 * @param string      $base_path       WordPress installation root.
+	 * @param array       $user_exclusions User-defined exclusion patterns.
+	 * @param string|null $mu_dir          Must-use plugins folder; null for the one WordPress loads.
 	 */
-	public function __construct( $base_path, $user_exclusions = array() ) {
+	public function __construct( $base_path, $user_exclusions = array(), $mu_dir = null ) {
 		$this->base_path        = rtrim( $base_path, '/' );
 		$this->exclude_patterns = $this->compile_patterns( $user_exclusions );
+		if ( null === $mu_dir ) {
+			$mu_dir = defined( 'WPMU_PLUGIN_DIR' ) ? WPMU_PLUGIN_DIR : $this->base_path . '/wp-content/mu-plugins';
+		}
+		$this->mu_dir = rtrim( $mu_dir, '/' );
 	}
 
 	/**
@@ -218,6 +232,17 @@ class Segurium_Integrity {
 	 * @return bool
 	 */
 	public static function is_excluded( $relative_path ) {
+		return self::matches_builtin( $relative_path, true );
+	}
+
+	/**
+	 * Match a relative path against the built-in exclusions.
+	 *
+	 * @param string $relative_path Relative file path.
+	 * @param bool   $content_guard Whether the wp-content guard applies.
+	 * @return bool
+	 */
+	private static function matches_builtin( $relative_path, $content_guard ) {
 		$excludes      = self::$builtin_excludes;
 		$root_excludes = self::$builtin_root_excludes;
 
@@ -250,6 +275,9 @@ class Segurium_Integrity {
 		}
 
 		foreach ( self::$builtin_exclude_patterns as $pattern ) {
+			if ( ! $content_guard && self::CONTENT_GUARD_PATTERN === $pattern ) {
+				continue;
+			}
 			if ( preg_match( $pattern, $relative_path ) ) {
 				return true;
 			}
@@ -305,6 +333,128 @@ class Segurium_Integrity {
 		$hashes = array();
 		$this->walk_directory( $dir, $hashes, true, false );
 		return $hashes;
+	}
+
+	/**
+	 * Whether the must-use folder holds a file or a symlinked directory at any depth, or a directory that cannot be opened.
+	 *
+	 * @return bool
+	 */
+	public function has_mu_plugin_files() {
+		return is_dir( $this->mu_dir ) && $this->dir_holds_entry( $this->mu_dir );
+	}
+
+	/**
+	 * Collect file hashes for the must-use folder at all depths, paths relative to the folder.
+	 *
+	 * @param int $max_files The walk stops one file past this count and then hashes nothing: every pair carries an empty hash. 0 for no limit.
+	 * @return array|null List of path/sha256 pairs; null when a directory or a file cannot be read.
+	 */
+	public function collect_mu_plugin_hashes( $max_files = 0 ) {
+		$paths = array();
+		if ( ! $this->list_mu_files( $this->mu_dir, '', $paths, (int) $max_files ) ) {
+			return null;
+		}
+
+		$over_limit = $max_files > 0 && count( $paths ) > $max_files;
+		$hashes     = array();
+		foreach ( $paths as $path ) {
+			$abs    = $this->mu_dir . '/' . $path;
+			$sha256 = '';
+			if ( ! $over_limit ) {
+				$sha256 = is_link( $abs ) && is_dir( $abs )
+					? hash( 'sha256', 'link:' . readlink( $abs ) )
+					: Segurium_Fs::hash_file( 'sha256', $abs );
+			}
+			if ( false === $sha256 ) {
+				clearstatcache( true, $abs );
+				if ( file_exists( $abs ) ) {
+					return null;
+				}
+				continue;
+			}
+			$hashes[] = array(
+				'path'   => $path,
+				'sha256' => $sha256,
+			);
+		}
+		return $hashes;
+	}
+
+	/**
+	 * List the files of a must-use directory that pass the exclusions. A symlinked directory is listed, not followed.
+	 *
+	 * @param string $dir       Directory to walk.
+	 * @param string $prefix    Path of `$dir` relative to the must-use folder, with a trailing slash.
+	 * @param array  $paths     Collected relative paths (by reference).
+	 * @param int    $max_files The walk stops one file past this count; 0 for no limit.
+	 * @return bool False when `$dir` or a directory below cannot be opened.
+	 */
+	private function list_mu_files( $dir, $prefix, array &$paths, $max_files ) {
+		$handle = Segurium_Fs::opendir( $dir );
+		if ( ! $handle ) {
+			return false;
+		}
+
+		$readable = true;
+		while ( $readable && false !== ( $entry = readdir( $handle ) ) ) { // phpcs:ignore Generic.CodeAnalysis.AssignmentInCondition.FoundInWhileCondition
+			if ( '.' === $entry || '..' === $entry ) {
+				continue;
+			}
+			if ( $max_files > 0 && count( $paths ) > $max_files ) {
+				break;
+			}
+
+			$path = $dir . '/' . $entry;
+
+			if ( is_dir( $path ) && ! is_link( $path ) ) {
+				$readable = $this->list_mu_files( $path, $prefix . $entry . '/', $paths, $max_files );
+				continue;
+			}
+
+			if ( ! is_dir( $path ) && ! is_file( $path ) ) {
+				continue;
+			}
+
+			// WordPress runs every top-level .php file of the folder, so a built-in name hides none of them.
+			$relative = $this->make_relative( $path );
+			$is_php   = 'php' === strtolower( pathinfo( $entry, PATHINFO_EXTENSION ) );
+			if ( ( ! $is_php && self::matches_builtin( $relative, false ) ) || $this->is_user_excluded( $relative ) ) {
+				continue;
+			}
+
+			$paths[] = $prefix . $entry;
+		}
+
+		closedir( $handle );
+		return $readable;
+	}
+
+	/**
+	 * Whether a directory holds a file or a symlinked directory at any depth, or a directory that cannot be opened.
+	 *
+	 * @param string $dir Directory to probe.
+	 * @return bool
+	 */
+	private function dir_holds_entry( $dir ) {
+		$handle = Segurium_Fs::opendir( $dir );
+		if ( ! $handle ) {
+			return true;
+		}
+
+		$found = false;
+		while ( ! $found && false !== ( $entry = readdir( $handle ) ) ) { // phpcs:ignore Generic.CodeAnalysis.AssignmentInCondition.FoundInWhileCondition
+			if ( '.' === $entry || '..' === $entry ) {
+				continue;
+			}
+			$path  = $dir . '/' . $entry;
+			$found = is_dir( $path ) && ! is_link( $path )
+				? $this->dir_holds_entry( $path )
+				: ( is_dir( $path ) || is_file( $path ) );
+		}
+
+		closedir( $handle );
+		return $found;
 	}
 
 	/**

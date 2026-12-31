@@ -5,7 +5,7 @@ msgstr ""
 "Project-Id-Version: Segurium 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/segurium\n"
 "POT-Creation-Date: 2026-05-05T01:13:34+02:00\n"
-"PO-Revision-Date: 2026-08-09 03:34+0000\n"
+"PO-Revision-Date: 2026-12-29 04:31+0000\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "Language: ar\n"
@@ -5176,3 +5176,76 @@ msgstr "تم الإلغاء"
 
 msgid "plus VAT where it applies"
 msgstr "تُضاف ضريبة القيمة المضافة حيثما تنطبق"
+
+#. translators: %s: PHP error message, in English.
+msgid "PHP stopped with a fatal error: %s"
+msgstr "توقف PHP بسبب خطأ فادح: %s"
+
+msgid "Too many files to track."
+msgstr "عدد الملفات أكبر من أن يُتتبّع."
+
+msgid "Cannot read the folder."
+msgstr "لا يمكن قراءة المجلد."
+
+msgid "Scheduled tasks can run."
+msgstr "يمكن تشغيل المهام المجدولة."
+
+msgid "Requires DISABLE_WP_CRON to stay off, or a system cron job."
+msgstr "يتطلب إبقاء DISABLE_WP_CRON مُعطّلًا، أو مهمة كرون على النظام."
+
+msgid "WordPress cannot reach wp-cron.php. Ask your host to allow it."
+msgstr "لا يمكن لـ ووردبريس الوصول إلى wp-cron.php. اطلب من مزود الاستضافة السماح به."
+
+msgid "WP-Cron works"
+msgstr "WP-Cron يعمل"
+
+msgid "Delete without a backup?"
+msgstr "حذف دون نسخة احتياطية؟"
+
+#. translators: %s: size limit, for example 200 MB. A list of files follows.
+msgid "Too large to back up (limit: %s). Deleting is permanent: Restore will not be available."
+msgstr "أكبر من أن يُنسخ احتياطيًا (الحد: %s). الحذف نهائي: لن تتوفر الاستعادة."
+
+msgid "Must-use plugins"
+msgstr "الإضافات الإلزامية"
+
+msgid "WordPress loads these files on every request."
+msgstr "يُحمّل ووردبريس هذه الملفات في كل طلب."
+
+msgid "No changes"
+msgstr "لا تغييرات"
+
+#. translators: marker on a file that appeared in the must-use plugins folder
+msgid "New"
+msgstr "جديد"
+
+#. translators: marker on a file of the must-use plugins folder whose content changed
+msgid "Changed"
+msgstr "تغيّر"
+
+#. translators: button that accepts the listed file changes as the expected state
+msgid "Accept"
+msgstr "قبول"
+
+#. translators: %s: plugin or theme name
+msgid "%s will be deleted from your site. A backup will be created. Continue?"
+msgstr "سيُحذف %s من موقعك. ستُنشأ نسخة احتياطية. هل تريد المتابعة؟"
+
+msgid "The files could not be deleted. Check the file permissions and try again."
+msgstr "تعذّر حذف الملفات. تحقق من صلاحيات الملفات وحاول مرة أخرى."
+
+#. translators: 1: file size, for example 401 MB. 2: size limit, for example 200 MB.
+msgid "File is too large to back up: %1$s, the limit is %2$s."
+msgstr "الملف أكبر من أن يُنسخ احتياطيًا: %1$s، الحد هو %2$s."
+
+msgid "Segurium includes brute-force protection. Set the limits in the Brute-Force tab."
+msgstr "يتضمن Segurium الحماية من هجمات التخمين. اضبط الحدود في علامة تبويب هجوم القوة الغاشمة."
+
+msgid "AIOS country blocking is a Premium feature and is not imported. Configure manually in the Geo Blocking tab."
+msgstr "حجب الدول في AIOS ميزة خاصة بالإصدار المميّز ولا يتم استيرادها. كوّن الحجب يدويًا في علامة تبويب الحجب الجغرافي."
+
+msgid "Segurium includes two-factor authentication. Turn it on in the 2FA tab, then each user sets it up again."
+msgstr "يتضمن Segurium المصادقة الثنائية. فعّلها في علامة تبويب المصادقة الثنائية، وبعد ذلك يُعدّها كل مستخدم من جديد."
+
+msgid "Solid Security country settings are not imported. Configure manually in the Geo Blocking tab."
+msgstr "لا يتم استيراد إعدادات الدول من Solid Security. كوّنها يدويًا في علامة تبويب الحجب الجغرافي."

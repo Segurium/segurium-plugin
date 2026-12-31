@@ -183,6 +183,17 @@ class Segurium_Fs {
 	}
 
 	/**
+	 * Copy a file. An existing destination is overwritten in place and keeps
+	 * its owner and mode.
+	 *
+	 * @param string $from Source path.
+	 * @param string $to   Destination path.
+	 */
+	public static function copy( string $from, string $to ): bool {
+		return @copy( $from, $to ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- streams a verified backup from uploads onto its recorded original path, never the plugin folder; WP_Filesystem::copy() loads the whole file into memory.
+	}
+
+	/**
 	 * Remove an (empty) directory.
 	 *
 	 * @param string $path Absolute path.

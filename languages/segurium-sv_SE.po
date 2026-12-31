@@ -5,7 +5,7 @@ msgstr ""
 "Project-Id-Version: Segurium – Malware Removal & Cleanup, Firewall, Two-Factor Authentication 1.1.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/segurium\n"
 "POT-Creation-Date: 2026-08-17T03:32:09+00:00\n"
-"PO-Revision-Date: 2026-08-18 10:20+0000\n"
+"PO-Revision-Date: 2026-12-29 04:31+0000\n"
 "Last-Translator: Segurium <hello@segurium.com>\n"
 "Language-Team: Swedish <sv@li.org>\n"
 "Language: sv_SE\n"
@@ -4706,7 +4706,7 @@ msgid "Locked account: %s"
 msgstr "Låst konto: %s"
 
 msgid "This gives the account back its role, password and application passwords. Continue?"
-msgstr "Kontot får tillbaka sin roll, sitt lösenord och sina applikationslösenord. Vill du fortsätta?"
+msgstr "Kontot får tillbaka sin roll, sitt lösenord och sina applösenord. Vill du fortsätta?"
 
 msgid "Lockout of malicious administrator accounts"
 msgstr "Utelåsning av skadliga administratörskonton"
@@ -4715,13 +4715,13 @@ msgid "Two-factor authentication becomes required for administrators once the fi
 msgstr "Tvåfaktorsautentisering blir obligatorisk för administratörer så snart den första administratören ställer in den."
 
 msgid "Some components changed version after the last integrity scan. Run a new scan to unlock their actions."
-msgstr "Några komponenter har bytt version efter den senaste integritetsgenomsökningen. Kör en ny genomsökning för att låsa upp deras åtgärder."
+msgstr "Några komponenter har bytt version efter den senaste integritetsskanningen. Kör en ny skanning för att låsa upp deras åtgärder."
 
 msgid "The last integrity scan is more than 24 hours old. Run a new scan to unlock the actions."
-msgstr "Den senaste integritetsgenomsökningen är äldre än 24 timmar. Kör en ny genomsökning för att låsa upp åtgärderna."
+msgstr "Den senaste integritetsskanningen är äldre än 24 timmar. Kör en ny skanning för att låsa upp åtgärderna."
 
 msgid "Rescan needed"
-msgstr "Ny genomsökning behövs"
+msgstr "Ny skanning behövs"
 
 msgid "Administrators get no grace period."
 msgstr "Administratörer får ingen respittid."
@@ -4829,3 +4829,76 @@ msgstr "Avbruten"
 
 msgid "plus VAT where it applies"
 msgstr "plus moms där det är tillämpligt"
+
+#. translators: %s: PHP error message, in English.
+msgid "PHP stopped with a fatal error: %s"
+msgstr "PHP stoppades med ett allvarligt fel: %s"
+
+msgid "Too many files to track."
+msgstr "För många filer att spåra."
+
+msgid "Cannot read the folder."
+msgstr "Kan inte läsa mappen."
+
+msgid "Scheduled tasks can run."
+msgstr "Schemalagda uppgifter kan köras."
+
+msgid "Requires DISABLE_WP_CRON to stay off, or a system cron job."
+msgstr "Kräver att DISABLE_WP_CRON förblir av, eller ett systemcronjobb."
+
+msgid "WordPress cannot reach wp-cron.php. Ask your host to allow it."
+msgstr "WordPress kan inte nå wp-cron.php. Be ditt webbhotell att tillåta det."
+
+msgid "WP-Cron works"
+msgstr "WP-Cron fungerar"
+
+msgid "Delete without a backup?"
+msgstr "Ta bort utan säkerhetskopia?"
+
+#. translators: %s: size limit, for example 200 MB. A list of files follows.
+msgid "Too large to back up (limit: %s). Deleting is permanent: Restore will not be available."
+msgstr "För stor för att säkerhetskopieras (begränsning: %s). Borttagningen är permanent: Återställning blir inte tillgänglig."
+
+msgid "Must-use plugins"
+msgstr "Must-use-tillägg"
+
+msgid "WordPress loads these files on every request."
+msgstr "WordPress läser in dessa filer vid varje begäran."
+
+msgid "No changes"
+msgstr "Inga ändringar"
+
+#. translators: marker on a file that appeared in the must-use plugins folder
+msgid "New"
+msgstr "Ny"
+
+#. translators: marker on a file of the must-use plugins folder whose content changed
+msgid "Changed"
+msgstr "Ändrad"
+
+#. translators: button that accepts the listed file changes as the expected state
+msgid "Accept"
+msgstr "Godkänn"
+
+#. translators: %s: plugin or theme name
+msgid "%s will be deleted from your site. A backup will be created. Continue?"
+msgstr "%s tas bort från din webbplats. En säkerhetskopia skapas. Vill du fortsätta?"
+
+msgid "The files could not be deleted. Check the file permissions and try again."
+msgstr "Filerna kunde inte tas bort. Kontrollera filbehörigheterna och försök igen."
+
+#. translators: 1: file size, for example 401 MB. 2: size limit, for example 200 MB.
+msgid "File is too large to back up: %1$s, the limit is %2$s."
+msgstr "Filen är för stor för att säkerhetskopieras: %1$s, begränsningen är %2$s."
+
+msgid "Segurium includes brute-force protection. Set the limits in the Brute-Force tab."
+msgstr "Skydd mot brute force ingår i Segurium. Ange begränsningarna på fliken Brute force."
+
+msgid "AIOS country blocking is a Premium feature and is not imported. Configure manually in the Geo Blocking tab."
+msgstr "AIOS landblockering är en premiumfunktion och importeras inte. Konfigurera manuellt på fliken Geoblockering."
+
+msgid "Segurium includes two-factor authentication. Turn it on in the 2FA tab, then each user sets it up again."
+msgstr "Tvåfaktorsautentisering ingår i Segurium. Aktivera den på fliken 2FA. Därefter ställer varje användare in den på nytt."
+
+msgid "Solid Security country settings are not imported. Configure manually in the Geo Blocking tab."
+msgstr "Landsinställningar från Solid Security importeras inte. Konfigurera manuellt på fliken Geoblockering."

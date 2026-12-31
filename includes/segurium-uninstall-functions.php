@@ -39,6 +39,7 @@ if ( ! class_exists( 'Segurium_Storage' ) ) {
 	require_once __DIR__ . '/storage/class-segurium-storage-crypto.php';
 	require_once __DIR__ . '/storage/class-segurium-storage-key.php';
 	require_once __DIR__ . '/storage/class-segurium-storage-tmp.php';
+	require_once __DIR__ . '/storage/class-segurium-storage-stream.php';
 	require_once __DIR__ . '/storage/class-segurium-storage-backup.php';
 	require_once __DIR__ . '/storage/class-segurium-storage-ip-list.php';
 	require_once __DIR__ . '/storage/class-segurium-storage-ip-list-cache.php';

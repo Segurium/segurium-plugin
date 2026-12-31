@@ -2,10 +2,10 @@
 # This file is distributed under the GPL-2.0-or-later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Segurium – Malware Removal & Cleanup, Firewall, Two-Factor Authentication 1.1.1\n"
+"Project-Id-Version: Segurium – Free Malware Removal & Auto Cleanup for Hacked Websites, Antivirus Scanner, Vulnerability Alerts 1.8.2\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/segurium\n"
 "POT-Creation-Date: 2026-08-20T03:33:10+00:00\n"
-"PO-Revision-Date: 2026-10-22 03:48+0000\n"
+"PO-Revision-Date: 2026-12-29 04:31+0000\n"
 "Last-Translator: Segurium <hello@segurium.com>\n"
 "Language-Team: Vietnamese <vi@li.org>\n"
 "Language: vi\n"
@@ -4872,3 +4872,80 @@ msgstr "Đã huỷ"
 
 msgid "plus VAT where it applies"
 msgstr "cộng thêm thuế VAT nếu áp dụng"
+
+#. translators: %s: PHP error message, in English.
+#, php-format
+msgid "PHP stopped with a fatal error: %s"
+msgstr "PHP đã dừng với lỗi nghiêm trọng: %s"
+
+msgid "Too many files to track."
+msgstr "Quá nhiều tệp để theo dõi."
+
+msgid "Cannot read the folder."
+msgstr "Không đọc được thư mục."
+
+msgid "Scheduled tasks can run."
+msgstr "Tác vụ theo lịch có thể chạy."
+
+msgid "Requires DISABLE_WP_CRON to stay off, or a system cron job."
+msgstr "Yêu cầu DISABLE_WP_CRON phải tắt, hoặc một cron hệ thống."
+
+msgid "WordPress cannot reach wp-cron.php. Ask your host to allow it."
+msgstr "WordPress không gọi được wp-cron.php. Hãy đề nghị nhà cung cấp hosting cho phép."
+
+msgid "WP-Cron works"
+msgstr "WP-Cron hoạt động"
+
+msgid "Delete without a backup?"
+msgstr "Xoá mà không sao lưu?"
+
+#. translators: %s: size limit, for example 200 MB. A list of files follows.
+#, php-format
+msgid "Too large to back up (limit: %s). Deleting is permanent: Restore will not be available."
+msgstr "Quá lớn để sao lưu (giới hạn: %s). Xoá là vĩnh viễn: sẽ không thể khôi phục."
+
+msgid "Must-use plugins"
+msgstr "Plugin bắt buộc dùng"
+
+msgid "WordPress loads these files on every request."
+msgstr "WordPress tải các tệp này ở mỗi yêu cầu."
+
+msgid "No changes"
+msgstr "Không có thay đổi"
+
+#. translators: marker on a file that appeared in the must-use plugins folder
+msgid "New"
+msgstr "Mới"
+
+#. translators: marker on a file of the must-use plugins folder whose content changed
+msgid "Changed"
+msgstr "Đã thay đổi"
+
+#. translators: button that accepts the listed file changes as the expected state
+msgid "Accept"
+msgstr "Chấp nhận"
+
+#. translators: %s: plugin or theme name
+#, php-format
+msgid "%s will be deleted from your site. A backup will be created. Continue?"
+msgstr "%s sẽ bị xoá khỏi trang web của bạn. Một bản sao lưu sẽ được tạo. Tiếp tục?"
+
+msgid "The files could not be deleted. Check the file permissions and try again."
+msgstr "Không xoá được các tệp. Hãy kiểm tra quyền của tệp và thử lại."
+
+#. translators: 1: file size, for example 401 MB. 2: size limit, for example 200 MB.
+#, php-format
+msgid "File is too large to back up: %1$s, the limit is %2$s."
+msgstr "Tệp quá lớn để sao lưu: %1$s, giới hạn là %2$s."
+
+msgid "Segurium includes brute-force protection. Set the limits in the Brute-Force tab."
+msgstr "Segurium đã bao gồm tính năng chống brute force. Hãy đặt các giới hạn ở tab Brute force."
+
+msgid "AIOS country blocking is a Premium feature and is not imported. Configure manually in the Geo Blocking tab."
+msgstr "Chặn theo quốc gia của AIOS là tính năng Premium và sẽ không được nhập. Hãy cấu hình thủ công ở tab Chặn theo quốc gia."
+
+msgid "Segurium includes two-factor authentication. Turn it on in the 2FA tab, then each user sets it up again."
+msgstr "Segurium đã bao gồm tính năng xác thực hai yếu tố. Hãy bật ở tab 2FA, sau đó mỗi người dùng thiết lập lại."
+
+msgid "Solid Security country settings are not imported. Configure manually in the Geo Blocking tab."
+msgstr "Cài đặt quốc gia của Solid Security sẽ không được nhập. Hãy cấu hình thủ công ở tab Chặn theo quốc gia."

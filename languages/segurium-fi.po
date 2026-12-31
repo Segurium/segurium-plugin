@@ -2,10 +2,10 @@
 # This file is distributed under the GPL-2.0-or-later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Segurium – Free Malware Removal & Antivirus Scanner, Hacked Website Cleanup, Firewall, 2FA 1.3.1\n"
+"Project-Id-Version: Segurium – Free Malware Removal & Auto Cleanup for Hacked Websites, Antivirus Scanner, Vulnerability Alerts 1.8.2\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/segurium\n"
 "POT-Creation-Date: 2026-09-03T03:34:35+00:00\n"
-"PO-Revision-Date: 2026-09-03 22:55+0000\n"
+"PO-Revision-Date: 2026-12-29 04:31+0000\n"
 "Last-Translator: Segurium <hello@segurium.com>\n"
 "Language-Team: Finnish <fi@li.org>\n"
 "Language: fi\n"
@@ -4945,3 +4945,80 @@ msgstr "Peruttu"
 
 msgid "plus VAT where it applies"
 msgstr "lisäksi alv, jos sitä sovelletaan"
+
+#. translators: %s: PHP error message, in English.
+#, php-format
+msgid "PHP stopped with a fatal error: %s"
+msgstr "PHP pysähtyi vakavaan virheeseen: %s"
+
+msgid "Too many files to track."
+msgstr "Liian monta tiedostoa seurattavaksi."
+
+msgid "Cannot read the folder."
+msgstr "Kansiota ei voi lukea."
+
+msgid "Scheduled tasks can run."
+msgstr "Ajastetut tehtävät voivat ajautua."
+
+msgid "Requires DISABLE_WP_CRON to stay off, or a system cron job."
+msgstr "Edellyttää, että DISABLE_WP_CRON pysyy pois päältä, tai järjestelmän cron-tehtävää."
+
+msgid "WordPress cannot reach wp-cron.php. Ask your host to allow it."
+msgstr "WordPress ei tavoita wp-cron.php-tiedostoa. Pyydä palveluntarjoajaasi sallimaan se."
+
+msgid "WP-Cron works"
+msgstr "WP-Cron toimii"
+
+msgid "Delete without a backup?"
+msgstr "Poistetaanko ilman varmuuskopiota?"
+
+#. translators: %s: size limit, for example 200 MB. A list of files follows.
+#, php-format
+msgid "Too large to back up (limit: %s). Deleting is permanent: Restore will not be available."
+msgstr "Liian suuri varmuuskopioitavaksi (raja: %s). Poisto on pysyvä: palautus ei ole käytettävissä."
+
+msgid "Must-use plugins"
+msgstr "Must-use-lisäosat"
+
+msgid "WordPress loads these files on every request."
+msgstr "WordPress lataa nämä tiedostot jokaisella pyynnöllä."
+
+msgid "No changes"
+msgstr "Ei muutoksia"
+
+#. translators: marker on a file that appeared in the must-use plugins folder
+msgid "New"
+msgstr "Uusi"
+
+#. translators: marker on a file of the must-use plugins folder whose content changed
+msgid "Changed"
+msgstr "Muuttunut"
+
+#. translators: button that accepts the listed file changes as the expected state
+msgid "Accept"
+msgstr "Hyväksy"
+
+#. translators: %s: plugin or theme name
+#, php-format
+msgid "%s will be deleted from your site. A backup will be created. Continue?"
+msgstr "%s poistetaan sivustoltasi. Varmuuskopio luodaan. Jatketaanko?"
+
+msgid "The files could not be deleted. Check the file permissions and try again."
+msgstr "Tiedostoja ei voitu poistaa. Tarkista tiedostojen käyttöoikeudet ja yritä uudelleen."
+
+#. translators: 1: file size, for example 401 MB. 2: size limit, for example 200 MB.
+#, php-format
+msgid "File is too large to back up: %1$s, the limit is %2$s."
+msgstr "Tiedosto on liian suuri varmuuskopioitavaksi: %1$s, raja on %2$s."
+
+msgid "Segurium includes brute-force protection. Set the limits in the Brute-Force tab."
+msgstr "Segurium sisältää raa'an voiman suojauksen. Aseta rajat Raaka voima -välilehdellä."
+
+msgid "AIOS country blocking is a Premium feature and is not imported. Configure manually in the Geo Blocking tab."
+msgstr "AIOS:n maakohtainen esto on Premium-ominaisuus, eikä sitä tuoda. Määritä se käsin Maaesto-välilehdellä."
+
+msgid "Segurium includes two-factor authentication. Turn it on in the 2FA tab, then each user sets it up again."
+msgstr "Segurium sisältää kaksivaiheisen tunnistautumisen. Ota se käyttöön 2FA-välilehdellä, minkä jälkeen jokainen käyttäjä määrittää sen uudelleen."
+
+msgid "Solid Security country settings are not imported. Configure manually in the Geo Blocking tab."
+msgstr "Solid Securityn maakohtaisia asetuksia ei tuoda. Määritä ne käsin Maaesto-välilehdellä."

@@ -300,6 +300,7 @@ class Segurium {
 			'segurium_integrity_update_component'        => array( $scan, $mo, array( $this, 'ajax_integrity_update_component' ) ),
 			'segurium_integrity_restore_component'       => array( $scan, $mo, array( $this, 'ajax_integrity_restore_component' ) ),
 			'segurium_integrity_fix_all_preview'         => array( $scan, $mo, array( $this, 'ajax_integrity_fix_all_preview' ) ),
+			'segurium_integrity_mu_accept'               => array( $scan, $mo, array( $this, 'ajax_integrity_mu_accept' ) ),
 
 			// Integrity per-file actions (segurium_integrity nonce).
 			'segurium_integrity_fix_file'                => array( $integrity, $mo, array( $this, 'ajax_integrity_fix_file' ) ),
@@ -975,7 +976,9 @@ class Segurium {
 					'ajaxUrl'        => admin_url( 'admin-ajax.php' ),
 					'activeTab'      => self::current_tab(),
 					'adminPage'      => self::admin_tab_url( '' ),
-					'updateCoreUrl'  => network_admin_url( 'update-core.php' ),
+					'updateCoreUrl'  => current_user_can( 'update_core' ) || current_user_can( 'update_plugins' ) || current_user_can( 'update_themes' )
+						? network_admin_url( 'update-core.php' )
+						: '',
 					'nonce'          => wp_create_nonce( 'segurium_scan' ),
 					'consentNonce'   => wp_create_nonce( 'segurium_consent' ),
 					'settingsNonce'  => wp_create_nonce( 'segurium_settings' ),
@@ -1102,6 +1105,9 @@ class Segurium {
 						/* translators: button label on a notice popup that closes the popup */
 						'noticeOk'                => __( 'OK', 'segurium' ),
 						'intDeleteFailed'         => __( 'Delete failed', 'segurium' ),
+						'intNoBackupTitle'        => __( 'Delete without a backup?', 'segurium' ),
+						/* translators: %s: size limit, for example 200 MB. A list of files follows. */
+						'intNoBackupBody'         => __( 'Too large to back up (limit: %s). Deleting is permanent: Restore will not be available.', 'segurium' ),
 						'intRestoreFailed'        => __( 'Restore failed', 'segurium' ),
 						'intFixFailed'            => __( 'Fix failed', 'segurium' ),
 						'intDiffFailed'           => __( 'Diff failed', 'segurium' ),
@@ -1145,6 +1151,16 @@ class Segurium {
 						'intUpdate'               => __( 'Update', 'segurium' ),
 						'intOutdated'             => __( 'Outdated', 'segurium' ),
 						'intRescanNeeded'         => __( 'Rescan needed', 'segurium' ),
+						'muName'                  => __( 'Must-use plugins', 'segurium' ),
+						'muHint'                  => __( 'WordPress loads these files on every request.', 'segurium' ),
+						'muNoChanges'             => __( 'No changes', 'segurium' ),
+						/* translators: marker on a file that appeared in the must-use plugins folder */
+						'muNew'                   => __( 'New', 'segurium' ),
+						/* translators: marker on a file of the must-use plugins folder whose content changed */
+						'muChanged'               => __( 'Changed', 'segurium' ),
+						/* translators: button that accepts the listed file changes as the expected state */
+						'muAccept'                => __( 'Accept', 'segurium' ),
+						'muScannerTab'            => __( 'Malware Scanner', 'segurium' ),
 						'intVulnerable'           => __( 'Vulnerable', 'segurium' ),
 						'intVulnerableNoUpdate'   => __( 'No update available', 'segurium' ),
 						/* translators: 1: component name, 2: installed version, 3: version WordPress would install */
@@ -1155,6 +1171,8 @@ class Segurium {
 						'intDeleted'              => __( 'Deleted', 'segurium' ),
 						'notFound'                => __( 'Not found', 'segurium' ),
 						'intConfirmDelete'        => __( 'This file is not part of the original installation and will be deleted. A backup will be created. Continue?', 'segurium' ),
+						/* translators: %s: plugin or theme name */
+						'intConfirmDeleteComp'    => __( '%s will be deleted from your site. A backup will be created. Continue?', 'segurium' ),
 						'intConfirmDeleteAll'     => __( 'Some files will be deleted (unknown files) and some will be replaced with originals (modified files). Backups will be created for all. Continue?', 'segurium' ),
 						'intFixAll'               => __( 'Fixing files...', 'segurium' ),
 						// Pre-flight backup-eviction warning shown inside the Fix All preview modal.
@@ -1350,17 +1368,19 @@ class Segurium {
 		// without an initial round-trip. `historyEmpty` is
 		// the authoritative cold-start signal for the JS auto-run — true
 		// only when the `self_check_history` table has zero rows. Once
-		// any check has been recorded the flag flips false forever and
-		// the JS never auto-runs again.
+		// any check has been recorded the flag flips false forever.
+		// `cronOutdated` asks for one run when the WP-Cron row is stale.
 		$sc      = Segurium_Self_Check::get_instance();
 		$history = $sc->get_history();
+		$last    = $sc->get_last_result();
 		wp_add_inline_script(
 			'segurium-self-check',
 			'window.seguriumSelfCheck = ' . wp_json_encode(
 				array(
-					'last'         => $sc->get_last_result(),
+					'last'         => $last,
 					'history'      => $history,
 					'historyEmpty' => empty( $history ),
+					'cronOutdated' => $sc->cron_row_outdated( $last ),
 				)
 			) . ';',
 			'before'
@@ -2205,6 +2225,7 @@ class Segurium {
 									<th><?php esc_html_e( 'Actions', 'segurium' ); ?></th>
 								</tr>
 							</thead>
+							<tbody id="segurium-integrity-mu-tbody"></tbody>
 							<tbody id="segurium-integrity-state-tbody">
 								<?php // Skeleton placeholder rows (replaced by renderIntegrityState() on first AJAX render). ?>
 								<?php for ( $segurium_skel_i = 0; $segurium_skel_i < 6; $segurium_skel_i++ ) : ?>
@@ -4250,12 +4271,6 @@ class Segurium {
 			return new WP_Error( 'backup_not_found', __( 'Backup not found', 'segurium' ) );
 		}
 
-		$restore = Segurium_Storage::backup_restore_detailed( 'malware', $backup_id );
-		if ( null === $restore['content'] ) {
-			return $this->backup_restore_error( $restore['reason'] );
-		}
-		$content = $restore['content'];
-
 		$target = isset( $backup_entry['original_path'] ) ? (string) $backup_entry['original_path'] : (string) ( $backup_entry['ref'] ?? '' );
 		if ( '' === $target ) {
 			return new WP_Error( 'restore_target_missing', __( 'Failed to restore file', 'segurium' ) );
@@ -4264,12 +4279,9 @@ class Segurium {
 		if ( null === $safe_target ) {
 			return new WP_Error( 'invalid_restore_path', __( 'Invalid restore path', 'segurium' ), array( 'status' => 403 ) );
 		}
-		$dir = dirname( $safe_target );
-		if ( ! is_dir( $dir ) ) {
-			wp_mkdir_p( $dir );
-		}
-		if ( ! $this->write_in_place( $safe_target, $content ) ) {
-			return new WP_Error( 'restore_write_failed', __( 'Failed to restore file', 'segurium' ) );
+		$restore = Segurium_Storage::backup_restore_to( 'malware', $backup_id, $safe_target );
+		if ( null !== $restore['reason'] ) {
+			return $this->backup_restore_error( $restore['reason'] );
 		}
 
 		$rel_path = $this->strip_abspath( $safe_target );
@@ -4278,7 +4290,7 @@ class Segurium {
 
 		$restored = array(
 			'backup_id' => $backup_id,
-			'sha256'    => hash( 'sha256', $content ),
+			'sha256'    => $restore['sha256'],
 			'path'      => (string) $rel_path,
 			'actor'     => (string) $actor,
 		);
@@ -4307,12 +4319,15 @@ class Segurium {
 	}
 
 	/**
-	 * Wrap a {@see Segurium_Storage_Backup::restore_detailed()} reason tag.
+	 * Wrap a {@see Segurium_Storage_Backup::restore_to()} reason tag.
 	 *
 	 * @param string|null $reason Reason tag.
 	 * @return WP_Error
 	 */
 	private function backup_restore_error( $reason ) {
+		if ( 'write_failed' === $reason || 'mkdir_failed' === $reason ) {
+			return new WP_Error( 'restore_write_failed', $this->backup_restore_failure_message( $reason ), array( 'reason' => $reason ) );
+		}
 		return new WP_Error(
 			'backup_' . ( null === $reason ? 'restore_failed' : (string) $reason ),
 			$this->backup_restore_failure_message( $reason ),
@@ -5557,6 +5572,10 @@ class Segurium {
 		$items  = $state->get_components( $page, $per_page, $snapshot_id );
 		$total  = $state->get_total();
 		$rescan = $state->rescan_reason();
+		$mu     = Segurium_Integrity_Mu_Baseline::summary();
+		if ( null !== $mu ) {
+			$mu['stale'] = $state->stale_reason( Segurium_Integrity_Mu_Baseline::COMPONENT_TYPE, Segurium_Integrity_Mu_Baseline::COMPONENT_SLUG );
+		}
 
 		segurium_send_json_success(
 			array(
@@ -5570,8 +5589,52 @@ class Segurium {
 					'reason'  => $rescan,
 					'message' => Segurium_Integrity_Server_State::rescan_message( $rescan ),
 				),
+				'mu_plugins'  => $mu,
 			)
 		);
+	}
+
+	/**
+	 * Accept the pending must-use changes as the new baseline.
+	 *
+	 * @return void
+	 */
+	public function ajax_integrity_mu_accept() {
+		check_ajax_referer( 'segurium_scan', 'nonce' );
+		if ( ! current_user_can( 'manage_options' ) ) {
+			segurium_send_json_error(
+				array(
+					'code'    => 'unauthorized',
+					'message' => __( 'Unauthorized', 'segurium' ),
+				),
+				403
+			);
+		}
+
+		// A running scan rewrites the same row, and the later write would drop the other.
+		if ( Segurium_Scan_Lock::is_running() ) {
+			segurium_send_json_error(
+				array(
+					'code'    => 'scan_already_running',
+					'message' => __( 'A scan is already in progress.', 'segurium' ),
+				),
+				409
+			);
+		}
+
+		$this->refuse_stale_integrity_row( Segurium_Integrity_Mu_Baseline::COMPONENT_TYPE, Segurium_Integrity_Mu_Baseline::COMPONENT_SLUG );
+
+		$accepted = Segurium_Integrity_Mu_Baseline::accept( self::request_int( INPUT_POST, 'scanned_at', 0 ) );
+		if ( is_wp_error( $accepted ) ) {
+			segurium_send_json_error(
+				array(
+					'code'    => $accepted->get_error_code(),
+					'message' => Segurium_Integrity_Mu_Baseline::error_message( $accepted->get_error_code() ),
+				)
+			);
+		}
+
+		segurium_send_json_success( array( 'accepted' => $accepted ) );
 	}
 
 	/**
@@ -5664,22 +5727,14 @@ class Segurium {
 
 		// Step 1: restore the pre-fix content from the integrity bucket.
 		if ( ! empty( $backup_id ) ) {
-			$restore = Segurium_Storage::backup_restore_detailed( 'integrity', $backup_id );
-			if ( null === $restore['content'] ) {
+			$restore = Segurium_Storage::backup_restore_to( 'integrity', $backup_id, $abs_path );
+			if ( null !== $restore['reason'] ) {
 				segurium_send_json_error(
 					array(
 						'message' => $this->backup_restore_failure_message( $restore['reason'] ),
 						'reason'  => $restore['reason'],
 					)
 				);
-			}
-			$content = $restore['content'];
-			$dir     = dirname( $abs_path );
-			if ( ! is_dir( $dir ) && ! wp_mkdir_p( $dir ) ) {
-				segurium_send_json_error( array( 'message' => __( 'Restore target directory is not writable.', 'segurium' ) ) );
-			}
-			if ( ! $this->write_in_place( $abs_path, $content ) ) {
-				segurium_send_json_error( array( 'message' => __( 'Failed to write restored file', 'segurium' ) ) );
 			}
 		}
 
@@ -5710,9 +5765,17 @@ class Segurium {
 			segurium_send_json_error( array( 'message' => __( 'Invalid path', 'segurium' ) ) );
 		}
 
-		$abs_path = $this->resolve_abs_within_wp_root( $file_path, 'read' );
+		$type     = isset( $_POST['type'] ) ? sanitize_text_field( wp_unslash( $_POST['type'] ) ) : '';
+		$is_mu    = Segurium_Integrity_Mu_Baseline::COMPONENT_TYPE === $type;
+		$abs_path = $is_mu
+			? $this->resolve_abs_within( trailingslashit( WPMU_PLUGIN_DIR ), $file_path, 'read' )
+			: $this->resolve_abs_within_wp_root( $file_path, 'read' );
 		if ( null === $abs_path ) {
-			segurium_send_json_error( array( 'message' => __( 'Invalid path', 'segurium' ) ), 403 );
+			$error = array( 'message' => __( 'Invalid path', 'segurium' ) );
+			if ( $is_mu && 0 === validate_file( $file_path ) && is_link( trailingslashit( WPMU_PLUGIN_DIR ) . $file_path ) ) {
+				$error['code'] = 'mu_path_is_link';
+			}
+			segurium_send_json_error( $error, 403 );
 		}
 
 		if ( ! is_file( $abs_path ) ) {
@@ -5725,6 +5788,19 @@ class Segurium {
 		}
 
 		$content = Segurium_Fs::read( $abs_path );
+
+		// Accept stores the hash the scan recorded, so View must not show other bytes under the same name.
+		$change = $is_mu ? Segurium_Integrity_Mu_Baseline::pending_change( $file_path ) : null;
+		if ( null !== $change && hash( 'sha256', (string) $content ) !== (string) ( $change['hash'] ?? '' ) ) {
+			segurium_send_json_error(
+				array(
+					'code'    => Segurium_Integrity_Mu_Baseline::ERROR_CHANGED,
+					'message' => Segurium_Integrity_Mu_Baseline::error_message( Segurium_Integrity_Mu_Baseline::ERROR_CHANGED ),
+				),
+				409
+			);
+		}
+
 		segurium_send_json_success(
 			array(
 				'path'    => $file_path,
@@ -5853,10 +5929,9 @@ class Segurium {
 			$root_dir = Segurium_Path_Helpers::plugins_root();
 			$abs_path = $root_dir . '/' . $slug;
 		} else {
-			$root_dir     = get_theme_root();
-			$abs_path     = $root_dir . '/' . $slug;
-			$active_theme = wp_get_theme();
-			if ( $active_theme->get_stylesheet() === $slug ) {
+			$root_dir = get_theme_root();
+			$abs_path = $root_dir . '/' . $slug;
+			if ( $this->is_active_theme_slug( $slug ) ) {
 				segurium_send_json_error(
 					array(
 						'message' => __( 'Cannot delete the currently active theme. Switch to a different theme first.', 'segurium' ),
@@ -5899,6 +5974,10 @@ class Segurium {
 
 		$measurements = $this->measure_directory( $abs_path );
 
+		if ( ! $this->is_removable_directory( $abs_path ) ) {
+			$this->send_component_delete_failed( $type, $slug, $version, $measurements, 'component_not_writable', '', $t0 );
+		}
+
 		$backup = new Segurium_Component_Backup();
 		$result = $backup->create( $type, $slug, $abs_path );
 
@@ -5927,7 +6006,20 @@ class Segurium {
 			}
 		}
 
-		$this->recursive_rmdir( $abs_path );
+		$removed = $this->recursive_rmdir( $abs_path );
+		clearstatcache( true, $abs_path );
+		if ( ! $removed && is_dir( $abs_path ) ) {
+			// A partly deleted plugin can break the site.
+			$rollback = $this->restore_component_backup( $result['backup_id'], $type, $slug, true );
+			if ( ! is_wp_error( $rollback ) ) {
+				$this->send_component_delete_failed( $type, $slug, $version, $measurements, 'component_delete_incomplete', (string) $result['backup_id'], $t0 );
+			}
+			$state = new Segurium_Integrity_Server_State( $this->get_data_dir() );
+			$state->load();
+			$state->update_component_state( $slug, $type, 'deleted', $result['backup_id'] );
+			$state->save();
+			$this->send_component_delete_failed( $type, $slug, $version, $measurements, 'component_delete_rollback_failed', (string) $result['backup_id'], $t0, $rollback->get_error_message() );
+		}
 
 		$state = new Segurium_Integrity_Server_State( $this->get_data_dir() );
 		$state->load();
@@ -5958,6 +6050,42 @@ class Segurium {
 					$slug
 				),
 				'backup_id' => $result['backup_id'],
+			)
+		);
+	}
+
+	/**
+	 * Report a component delete that left the files in place.
+	 *
+	 * @param string $type         plugin|theme.
+	 * @param string $slug         Component slug.
+	 * @param string $version      Installed version.
+	 * @param array  $measurements Output of measure_directory().
+	 * @param string $code         Error code.
+	 * @param string $backup_id    Backup taken before the attempt, or ''.
+	 * @param float  $t0           Start of the request.
+	 * @param string $message      Message for the admin, or '' for the default.
+	 * @return void
+	 */
+	private function send_component_delete_failed( $type, $slug, $version, $measurements, $code, $backup_id, $t0, $message = '' ) {
+		Segurium_Storage::cti_log_component_action(
+			array(
+				'component_type' => $type,
+				'slug'           => $slug,
+				'version'        => $version,
+				'action'         => 'delete',
+				'files_count'    => $measurements['files'],
+				'bytes'          => $measurements['bytes'],
+				'backup_id'      => $backup_id,
+				'success'        => 0,
+				'error'          => $code,
+				'duration_ms'    => (int) round( ( microtime( true ) - $t0 ) * 1000 ),
+			)
+		);
+		segurium_send_json_error(
+			array(
+				'code'    => $code,
+				'message' => '' !== $message ? $message : __( 'The files could not be deleted. Check the file permissions and try again.', 'segurium' ),
 			)
 		);
 	}
@@ -6004,12 +6132,13 @@ class Segurium {
 	 * Extract a `component` bucket backup back into the plugins or themes
 	 * directory, as the Integrity tab's component Restore action does.
 	 *
-	 * @param string $backup_id Backup identifier.
-	 * @param string $type      plugin|theme.
-	 * @param string $slug      Component slug.
+	 * @param string $backup_id    Backup identifier.
+	 * @param string $type         plugin|theme.
+	 * @param string $slug         Component slug.
+	 * @param bool   $only_missing Leave files that are still on disk alone.
 	 * @return string|WP_Error Component directory restored, or the refusal.
 	 */
-	public function restore_component_backup( $backup_id, $type, $slug ) {
+	public function restore_component_backup( $backup_id, $type, $slug, $only_missing = false ) {
 		if ( ! in_array( $type, array( 'plugin', 'theme' ), true ) || ! $this->is_safe_component_slug( $slug ) ) {
 			return new WP_Error( 'invalid_component', __( 'Invalid parameters.', 'segurium' ) );
 		}
@@ -6028,7 +6157,7 @@ class Segurium {
 		}
 
 		$backup = new Segurium_Component_Backup();
-		$result = $backup->restore( $backup_id, $restore_to );
+		$result = $backup->restore( $backup_id, $restore_to, $only_missing );
 
 		if ( is_wp_error( $result ) ) {
 			Segurium_Storage::cti_log_component_action(
@@ -6053,11 +6182,12 @@ class Segurium {
 		$state->update_component_state( $slug, $type, 'active' );
 		$state->save();
 
-		// Re-activate plugin if it was deactivated during deletion.
-		if ( 'plugin' === $type ) {
+		$activation = 'plugin' === $type ? $backup->activation( $backup_id ) : 'none';
+		if ( 'none' !== $activation ) {
+			wp_cache_delete( 'plugins', 'plugins' );
 			$plugin_file = $this->find_plugin_main_file( $slug );
 			if ( $plugin_file && ! is_plugin_active( $plugin_file ) ) {
-				activate_plugin( $plugin_file );
+				activate_plugin( $plugin_file, '', 'network' === $activation );
 			}
 		}
 
@@ -6111,8 +6241,6 @@ class Segurium {
 			'warnings'              => array(),
 		);
 
-		$active_theme = wp_get_theme();
-
 		$user_excluder = new Segurium_Integrity( Segurium_Path_Helpers::wp_root(), $this->get_scan_exclusions() );
 
 		foreach ( $state->get_all_active_components() as $comp ) {
@@ -6137,7 +6265,7 @@ class Segurium {
 							'type' => $comp['type'],
 						);
 					}
-				} elseif ( $is_theme && $active_theme->get_stylesheet() === $comp['slug'] ) {
+				} elseif ( $is_theme && $this->is_active_theme_slug( $comp['slug'] ) ) {
 					$preview['skipped'][] = array(
 						'slug'   => $comp['slug'],
 						'type'   => $comp['type'],
@@ -6155,7 +6283,7 @@ class Segurium {
 
 			// Abandoned.
 			if ( 'abandoned' === $cs && ! $is_core ) {
-				if ( $is_theme && $active_theme->get_stylesheet() === $comp['slug'] ) {
+				if ( $is_theme && $this->is_active_theme_slug( $comp['slug'] ) ) {
 					$preview['warnings'][] = sprintf(
 						/* translators: %s: theme slug. */
 						__( 'Theme "%s" is abandoned but currently active. It will be skipped.', 'segurium' ),
@@ -6283,22 +6411,24 @@ class Segurium {
 		// Simulate the integrity bucket rotation that would
 		// happen once we start writing pre-fix backups. Only modified-file
 		// replacements and unknown-file deletions create envelopes — missing
-		// files are re-downloaded with no backup. Use plaintext sizes; the
+		// files are re-downloaded with no backup, and a file over the bucket
+		// cap gets none. Use plaintext sizes; the
 		// envelope is gzipped+encrypted so this is an upper bound, which is
 		// the right side to err on for a pre-flight warning.
 		$pending_sizes = array();
 		$bytes_total   = 0;
+		$max_bytes     = Segurium_Storage::backup_max_bytes( 'integrity' );
 		foreach ( $preview['files_replace'] as $row ) {
 			$sz           = (int) ( $row['size'] ?? 0 );
 			$bytes_total += $sz;
-			if ( 'modified' === ( $row['verdict'] ?? '' ) && $sz > 0 ) {
+			if ( 'modified' === ( $row['verdict'] ?? '' ) && $sz > 0 && $sz <= $max_bytes ) {
 				$pending_sizes[] = $sz;
 			}
 		}
 		foreach ( $preview['files_delete'] as $row ) {
 			$sz           = (int) ( $row['size'] ?? 0 );
 			$bytes_total += $sz;
-			if ( $sz > 0 ) {
+			if ( $sz > 0 && $sz <= $max_bytes ) {
 				$pending_sizes[] = $sz;
 			}
 		}
@@ -6371,6 +6501,18 @@ class Segurium {
 	private function self_plugin_slug() {
 		$slug = dirname( plugin_basename( SEGURIUM_PLUGIN_FILE ) );
 		return $this->is_safe_component_slug( $slug ) && '.' !== $slug ? $slug : '';
+	}
+
+	/**
+	 * Whether the site renders with a theme: the active theme, or the
+	 * parent an active child theme loads its templates from.
+	 *
+	 * @param string $slug Theme directory name.
+	 * @return bool
+	 */
+	private function is_active_theme_slug( $slug ) {
+		$theme = wp_get_theme();
+		return in_array( (string) $slug, array( $theme->get_stylesheet(), $theme->get_template() ), true );
 	}
 
 	/**
@@ -6468,6 +6610,34 @@ class Segurium {
 			Segurium_Debug::log( '[segurium] measure_directory: ' . $e->getMessage() );
 		}
 		return $out;
+	}
+
+	/**
+	 * Whether this process may remove a directory with everything in it.
+	 * Unlinking an entry needs write access to the directory that holds it.
+	 *
+	 * @param string $dir Directory path.
+	 * @return bool
+	 */
+	private function is_removable_directory( $dir ) {
+		if ( is_link( $dir ) || ! wp_is_writable( dirname( $dir ) ) || ! wp_is_writable( $dir ) ) {
+			return false;
+		}
+		try {
+			$items = new RecursiveIteratorIterator(
+				new RecursiveDirectoryIterator( $dir, RecursiveDirectoryIterator::SKIP_DOTS ),
+				RecursiveIteratorIterator::SELF_FIRST
+			);
+			foreach ( $items as $item ) {
+				if ( $item->isDir() && ! $item->isLink() && ! wp_is_writable( $item->getPathname() ) ) {
+					return false;
+				}
+			}
+		} catch ( Exception $e ) {
+			Segurium_Debug::log( '[segurium] is_removable_directory: ' . $e->getMessage() );
+			return false;
+		}
+		return true;
 	}
 
 	/**
@@ -6707,16 +6877,16 @@ class Segurium {
 	 * @return void
 	 */
 	private function update_server_state_from_scan( $scan ) {
-		$threats       = $scan->get_threats();
-		$scanned_paths = $scan->get_verdicted_paths();
-		$threat_paths  = array();
+		$threats      = $scan->get_threats();
+		$threat_paths = array();
 		foreach ( $threats as $t ) {
 			if ( ! empty( $t['path'] ) ) {
 				$threat_paths[] = (string) $t['path'];
 			}
 		}
 		$state = new Segurium_Server_State();
-		$state->mark_fixed_after_scan( $threat_paths, $scanned_paths, time() );
+		$state->apply_ignore_rules( $threat_paths, time() );
+		$state->mark_fixed_after_scan( $threat_paths, $scan->verdicted_paths(), time() );
 	}
 
 	/**
@@ -6774,6 +6944,19 @@ class Segurium {
 	 * @return string|null Canonical absolute path, or null when unsafe.
 	 */
 	private function resolve_abs_within_wp_root( $rel_path, $mode = 'read' ) {
+		return $this->resolve_abs_within( Segurium_Path_Helpers::wp_root(), $rel_path, $mode );
+	}
+
+	/**
+	 * Resolve a client-supplied relative path to a canonical absolute path
+	 * under `$root`, by the rules of {@see resolve_abs_within_wp_root()}.
+	 *
+	 * @param string $root     Directory the result must live under, with a trailing slash.
+	 * @param string $rel_path Path relative to `$root`.
+	 * @param string $mode     'read' or 'write'.
+	 * @return string|null Canonical absolute path, or null when unsafe.
+	 */
+	private function resolve_abs_within( $root, $rel_path, $mode ) {
 		if ( ! is_string( $rel_path ) || '' === $rel_path ) {
 			return null;
 		}
@@ -6785,14 +6968,13 @@ class Segurium {
 			return null;
 		}
 
-		$wp_root = Segurium_Path_Helpers::wp_root();
-		$base    = Segurium_Fs::realpath( $wp_root );
+		$base = Segurium_Fs::realpath( $root );
 		if ( false === $base ) {
 			return null;
 		}
 		$base_prefix = rtrim( $base, DIRECTORY_SEPARATOR ) . DIRECTORY_SEPARATOR;
 
-		$candidate = $wp_root . $rel_path;
+		$candidate = $root . $rel_path;
 		$suffix    = '';
 		$probe     = $candidate;
 
@@ -7382,6 +7564,23 @@ class Segurium {
 				segurium_send_json_error( array( 'message' => __( 'File not found', 'segurium' ) ) );
 			}
 
+			// The cleanup may answer with an empty file, and Segurium's own code must stay loadable.
+			$cloud_cleanup = $is_malicious && ! $is_self_file;
+			$file_size     = (int) Segurium_Fs::size( $abs_path );
+			$max_bytes     = Segurium_Storage::backup_max_bytes( 'integrity' );
+			$skip_backup   = ! $cloud_cleanup && $file_size > $max_bytes;
+			if ( $skip_backup && ( 'new' !== $verdict || empty( $_POST['no_backup'] ) ) ) {
+				segurium_send_json_error(
+					array(
+						'code'      => 'backup_too_large',
+						/* translators: 1: file size, for example 401 MB. 2: size limit, for example 200 MB. */
+						'message'   => sprintf( __( 'File is too large to back up: %1$s, the limit is %2$s.', 'segurium' ), size_format( $file_size ), size_format( $max_bytes ) ),
+						'size'      => $file_size,
+						'max_bytes' => $max_bytes,
+					)
+				);
+			}
+
 			$current_sha256 = Segurium_Fs::hash_file( 'sha256', $abs_path );
 			if ( false === $current_sha256 || '' === $current_sha256 ) {
 				segurium_send_json_error( array( 'message' => __( 'Failed to read file for backup', 'segurium' ) ) );
@@ -7395,8 +7594,7 @@ class Segurium {
 				segurium_send_json_error( array( 'message' => __( 'File has been modified since scan. Re-scan first.', 'segurium' ) ) );
 			}
 
-			// The cleanup may answer with an empty file, and Segurium's own code must stay loadable.
-			if ( $is_malicious && ! $is_self_file ) {
+			if ( $cloud_cleanup ) {
 				// Any malicious integrity finding (modified
 				// or new) is a real malware cleanup — route it through
 				// the shared cleanup primitive so the slot is paid via
@@ -7493,24 +7691,30 @@ class Segurium {
 				);
 			}
 
-			$file_content = Segurium_Fs::read( $abs_path );
-			if ( false === $file_content ) {
-				segurium_send_json_error( array( 'message' => __( 'Failed to read file for backup', 'segurium' ) ) );
-			}
-
-			try {
-				$bkp_id = Segurium_Storage::backup_store(
-					'integrity',
-					$file_path,
-					$file_content,
-					array(
-						'sha256'   => $current_sha256,
-						'action'   => 'modified' === $verdict ? 'integrity_fixed' : 'integrity_deleted',
-						'abs_path' => $abs_path,
-					)
-				);
-			} catch ( Segurium_Storage_Exception $e ) {
-				segurium_send_json_error( array( 'message' => __( 'Failed to create backup', 'segurium' ) ) );
+			// An empty id also clears the backup of an earlier version from the row.
+			$bkp_id = '';
+			if ( ! $skip_backup ) {
+				try {
+					$bkp_id = Segurium_Storage::backup_store_file(
+						'integrity',
+						$file_path,
+						$abs_path,
+						array(
+							'sha256'   => $current_sha256,
+							'action'   => 'modified' === $verdict ? 'integrity_fixed' : 'integrity_deleted',
+							'abs_path' => $abs_path,
+						),
+						$current_sha256
+					);
+				} catch ( Segurium_Storage_Exception $e ) {
+					Segurium_Debug::log( '[segurium] integrity backup failed: ' . $e->getMessage() );
+					segurium_send_json_error(
+						array(
+							'code'    => 'backup_store_failed',
+							'message' => __( 'Failed to create backup', 'segurium' ),
+						)
+					);
+				}
 			}
 
 			if ( 'modified' === $verdict ) {
@@ -7619,32 +7823,20 @@ class Segurium {
 	 * @return string|WP_Error Absolute path written, or the refusal.
 	 */
 	public function restore_integrity_backup( $backup_id, $comp_type, $comp_slug, $file_path ) {
-		// Surface the precise reason instead of the legacy
-		// "Failed to restore file" so the operator can tell a rotation
-		// eviction apart from corruption / permissions. The
-		// load_files_for_component reconcile drops dangling backup_ids on
-		// the next state read, so the Restore button disappears organically.
-		$restore = Segurium_Storage::backup_restore_detailed( 'integrity', $backup_id );
-		if ( null === $restore['content'] ) {
-			return $this->backup_restore_error( $restore['reason'] );
-		}
-		$restored_content = $restore['content'];
-
 		$file_path = ltrim( $file_path, '/' );
 		$abs_path  = $this->resolve_abs_within_wp_root( $file_path, 'write' );
 		if ( null === $abs_path ) {
 			return new WP_Error( 'invalid_restore_path', __( 'Invalid path', 'segurium' ), array( 'status' => 403 ) );
 		}
-		$restore_dir = dirname( $abs_path );
-		if ( ! is_dir( $restore_dir ) ) {
-			wp_mkdir_p( $restore_dir );
-		}
 		$sha256_before = file_exists( $abs_path ) ? (string) Segurium_Fs::hash_file( 'sha256', $abs_path ) : '';
-		if ( ! $this->write_in_place( $abs_path, $restored_content ) ) {
-			return new WP_Error( 'restore_write_failed', __( 'Failed to write restored file', 'segurium' ) );
+		// An evicted backup keeps its own reason. The next state read drops
+		// the dangling backup_id, and the Restore button goes with it.
+		$restore = Segurium_Storage::backup_restore_to( 'integrity', $backup_id, $abs_path );
+		if ( null !== $restore['reason'] ) {
+			return $this->backup_restore_error( $restore['reason'] );
 		}
 
-		$this->record_integrity_restore( $backup_id, $comp_type, $comp_slug, $file_path, $sha256_before, hash( 'sha256', $restored_content ) );
+		$this->record_integrity_restore( $backup_id, $comp_type, $comp_slug, $file_path, $sha256_before, $restore['sha256'] );
 
 		return $abs_path;
 	}
@@ -7755,12 +7947,12 @@ class Segurium {
 	}
 
 	/**
-	 * Map a {@see Segurium_Storage_Backup::restore_detailed()} reason tag
+	 * Map a {@see Segurium_Storage_Backup::restore_to()} reason tag
 	 * to a localized, operator-facing message. Falls back to a generic
 	 * "Failed to restore file" if the tag is absent or unrecognised so we
 	 * never silently emit an empty error.
 	 *
-	 * @param string|null $reason Reason tag from `restore_detailed()`.
+	 * @param string|null $reason Reason tag from `restore_to()`.
 	 * @return string Localized message safe for a JSON `message` field.
 	 */
 	private function backup_restore_failure_message( $reason ) {
@@ -7779,6 +7971,10 @@ class Segurium {
 				return __( 'Backup integrity check failed — content hash does not match metadata.', 'segurium' );
 			case 'invalid_args':
 				return __( 'Invalid backup reference.', 'segurium' );
+			case 'mkdir_failed':
+				return __( 'Restore target directory is not writable.', 'segurium' );
+			case 'write_failed':
+				return __( 'Failed to write restored file', 'segurium' );
 			default:
 				return __( 'Failed to restore file', 'segurium' );
 		}

@@ -71,6 +71,12 @@ class Segurium_Ignore_Lists {
 		return true;
 	}
 
+	/** Whether no list was ever saved, so a failed load() means an empty list. */
+	public function is_absent(): bool {
+		$file = $this->path();
+		return '' !== $file && ! file_exists( $file );
+	}
+
 	/**
 	 * Persist ignore lists to disk.
 	 */

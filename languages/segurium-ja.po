@@ -5,7 +5,7 @@ msgstr ""
 "Project-Id-Version: Segurium 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/segurium\n"
 "POT-Creation-Date: 2026-05-05T01:13:34+02:00\n"
-"PO-Revision-Date: 2026-08-12 03:30+0000\n"
+"PO-Revision-Date: 2026-12-29 04:31+0000\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "Language: ja\n"
@@ -4966,3 +4966,80 @@ msgstr "キャンセル済み"
 
 msgid "plus VAT where it applies"
 msgstr "該当する場合は別途 VAT がかかります"
+
+#. translators: %s: PHP error message, in English.
+#, php-format
+msgid "PHP stopped with a fatal error: %s"
+msgstr "PHP が致命的エラーで停止しました: %s"
+
+msgid "Too many files to track."
+msgstr "追跡対象のファイルが多すぎます。"
+
+msgid "Cannot read the folder."
+msgstr "フォルダーを読み込めません。"
+
+msgid "Scheduled tasks can run."
+msgstr "スケジュールタスクを実行できます。"
+
+msgid "Requires DISABLE_WP_CRON to stay off, or a system cron job."
+msgstr "DISABLE_WP_CRON が無効のままであるか、システム cron ジョブが必要です。"
+
+msgid "WordPress cannot reach wp-cron.php. Ask your host to allow it."
+msgstr "WordPress が wp-cron.php に到達できません。ホスティングサービスに許可を依頼してください。"
+
+msgid "WP-Cron works"
+msgstr "WP-Cron は動作しています"
+
+msgid "Delete without a backup?"
+msgstr "バックアップなしで削除しますか ?"
+
+#. translators: %s: size limit, for example 200 MB. A list of files follows.
+#, php-format
+msgid "Too large to back up (limit: %s). Deleting is permanent: Restore will not be available."
+msgstr "バックアップするには大きすぎます (上限: %s)。削除は恒久的で、復元は利用できません。"
+
+msgid "Must-use plugins"
+msgstr "必携プラグイン"
+
+msgid "WordPress loads these files on every request."
+msgstr "WordPress は毎リクエスト時にこれらのファイルを読み込みます。"
+
+msgid "No changes"
+msgstr "変更なし"
+
+#. translators: marker on a file that appeared in the must-use plugins folder
+msgid "New"
+msgstr "新規"
+
+#. translators: marker on a file of the must-use plugins folder whose content changed
+msgid "Changed"
+msgstr "変更あり"
+
+#. translators: button that accepts the listed file changes as the expected state
+msgid "Accept"
+msgstr "承認"
+
+#. translators: %s: plugin or theme name
+#, php-format
+msgid "%s will be deleted from your site. A backup will be created. Continue?"
+msgstr "%s がサイトから削除されます。バックアップが作成されます。続行しますか ?"
+
+msgid "The files could not be deleted. Check the file permissions and try again."
+msgstr "ファイルを削除できませんでした。ファイル権限を確認してもう一度お試しください。"
+
+#. translators: 1: file size, for example 401 MB. 2: size limit, for example 200 MB.
+#, php-format
+msgid "File is too large to back up: %1$s, the limit is %2$s."
+msgstr "ファイルが大きすぎてバックアップできません: %1$s、上限は %2$s です。"
+
+msgid "Segurium includes brute-force protection. Set the limits in the Brute-Force tab."
+msgstr "Segurium にはブルートフォース対策が含まれています。制限はブルートフォースタブで設定してください。"
+
+msgid "AIOS country blocking is a Premium feature and is not imported. Configure manually in the Geo Blocking tab."
+msgstr "AIOS の国別ブロックはプレミアム機能のため、インポートされません。国別ブロックタブで手動で設定してください。"
+
+msgid "Segurium includes two-factor authentication. Turn it on in the 2FA tab, then each user sets it up again."
+msgstr "Segurium には2要素認証が含まれています。2FA タブで有効化した後、各ユーザーが改めて設定する必要があります。"
+
+msgid "Solid Security country settings are not imported. Configure manually in the Geo Blocking tab."
+msgstr "Solid Security の国別設定はインポートされません。国別ブロックタブで手動で設定してください。"

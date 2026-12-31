@@ -9,7 +9,7 @@
  * case caps were lowered at runtime.
  *
  * File layout per backup (hex-sharded, opaque filenames):
- *   backups/<bucket>/<XX>/<opaque>.sgbk        # gzip → AES-256-GCM envelope
+ *   backups/<bucket>/<XX>/<opaque>.sgbk        # gzip → AES-256-GCM envelope, chunked for large files
  *   backups/<bucket>/<XX>/<opaque>.meta.json   # plaintext metadata (bucket, ref, …)
  *
  * `<XX>` is the first two hex chars of the backup id's random suffix (256 shards).
@@ -32,6 +32,12 @@ class Segurium_Storage_Backup {
 
 	const DEFAULT_MAX_COUNT = 10;
 	const DEFAULT_MAX_BYTES = 100 * 1048576; // 100 MB.
+
+	/**
+	 * Files over this size go through {@see Segurium_Storage_Stream}. Smaller
+	 * ones keep the envelope that every released version can read.
+	 */
+	const STREAM_ABOVE_BYTES = 4 * 1048576;
 
 	/**
 	 * Reasons of {@see restore_detailed()} that leave the bytes of the
@@ -129,16 +135,98 @@ class Segurium_Storage_Backup {
 	/**
 	 * Gzip → encrypt → write a backup.
 	 *
-	 * @param string               $bucket            Target bucket.
-	 * @param string               $ref               Identifier of the thing being backed up (e.g. file path).
-	 * @param string               $content           Plaintext bytes.
-	 * @param array<string, mixed> $extra_meta        Extra key/value pairs stored verbatim in the sidecar.
-	 * @param int                  $compression_level gzencode level, 1..9. Default 6. Callers that prefer
-	 *                                                speed over ratio (e.g. large component archives) pass 1.
+	 * @param string               $bucket     Target bucket.
+	 * @param string               $ref        Identifier of the thing being backed up (e.g. file path).
+	 * @param string               $content    Plaintext bytes.
+	 * @param array<string, mixed> $extra_meta Extra key/value pairs stored verbatim in the sidecar.
 	 * @return string backup_id.
 	 * @throws Segurium_Storage_Exception On I/O / encryption failure.
 	 */
-	public static function store( string $bucket, string $ref, string $content, array $extra_meta = array(), int $compression_level = 6 ): string {
+	public static function store( string $bucket, string $ref, string $content, array $extra_meta = array() ): string {
+		self::prepare_bucket( $bucket );
+		$compressed = gzencode( $content, 6 );
+		if ( false === $compressed ) {
+			throw new Segurium_Storage_Exception( esc_html( 'gzencode failed for bucket ' . $bucket ) );
+		}
+		$key    = self::write_key( $bucket );
+		$cipher = Segurium_Storage_Crypto::encrypt( $compressed, null, $key );
+		if ( null === $cipher ) {
+			throw new Segurium_Storage_Exception( esc_html( 'Encryption failed for bucket ' . $bucket ) );
+		}
+		$backup_id = self::allocate_id( $bucket );
+		if ( ! Segurium_Storage_Fs::atomic_put( self::file_path( $bucket, $backup_id ), $cipher ) ) {
+			throw new Segurium_Storage_Exception( esc_html( sprintf( 'Failed to write backup %s/%s', $bucket, $backup_id ) ) );
+		}
+		self::finish_store( $bucket, $backup_id, $ref, $extra_meta, strlen( $content ), hash( 'sha256', $content ), $key );
+		return $backup_id;
+	}
+
+	/**
+	 * Back up a file with bounded memory, whatever the file weighs.
+	 *
+	 * @param string               $bucket          Target bucket.
+	 * @param string               $ref             Identifier of the thing being backed up.
+	 * @param string               $path            File to back up.
+	 * @param array<string, mixed> $extra_meta      Extra key/value pairs stored verbatim in the sidecar.
+	 * @param string               $expected_sha256 Refuse the file when its bytes hash to something else; '' skips the check.
+	 * @return string backup_id.
+	 * @throws Segurium_Storage_Exception On I/O / encryption failure, or a changed file.
+	 */
+	public static function store_file( string $bucket, string $ref, string $path, array $extra_meta = array(), string $expected_sha256 = '' ): string {
+		$size = Segurium_Fs::size( $path );
+		if ( false === $size ) {
+			throw new Segurium_Storage_Exception( 'Backup source is missing or unreadable' );
+		}
+		if ( $size <= self::STREAM_ABOVE_BYTES ) {
+			$content = Segurium_Fs::read( $path );
+			if ( false === $content ) {
+				throw new Segurium_Storage_Exception( 'Backup source is missing or unreadable' );
+			}
+			self::refuse_changed( $expected_sha256, hash( 'sha256', $content ) );
+			return self::store( $bucket, $ref, $content, $extra_meta );
+		}
+
+		self::prepare_bucket( $bucket );
+		$key       = self::write_key( $bucket );
+		$workspace = Segurium_Storage_Tmp::make_workspace( 'backup' );
+		if ( false === $workspace ) {
+			throw new Segurium_Storage_Exception( 'Backup workspace not writable' );
+		}
+		try {
+			$staged = $workspace . '/envelope';
+			$packed = Segurium_Storage_Stream::pack( $path, $staged, $key );
+			self::refuse_changed( $expected_sha256, $packed['sha256'] );
+			$backup_id = self::allocate_id( $bucket );
+			if ( ! Segurium_Fs::rename( $staged, self::file_path( $bucket, $backup_id ) ) ) {
+				throw new Segurium_Storage_Exception( esc_html( sprintf( 'Failed to write backup %s/%s', $bucket, $backup_id ) ) );
+			}
+		} finally {
+			Segurium_Storage_Tmp::destroy( $workspace );
+		}
+		self::finish_store( $bucket, $backup_id, $ref, $extra_meta, $packed['bytes'], $packed['sha256'], $key );
+		return $backup_id;
+	}
+
+	/**
+	 * Stop a store whose source is not the file the caller judged.
+	 *
+	 * @param string $expected Hash the caller expects, '' for any.
+	 * @param string $actual   Hash of the bytes read.
+	 * @throws Segurium_Storage_Exception When the hashes differ.
+	 */
+	private static function refuse_changed( string $expected, string $actual ): void {
+		if ( '' !== $expected && ! hash_equals( $expected, $actual ) ) {
+			throw new Segurium_Storage_Exception( 'Backup source changed since it was hashed' );
+		}
+	}
+
+	/**
+	 * Validate a bucket and create its directory.
+	 *
+	 * @param string $bucket Bucket name.
+	 * @throws Segurium_Storage_Exception When the bucket cannot take a backup.
+	 */
+	private static function prepare_bucket( string $bucket ): void {
 		if ( ! self::is_valid_bucket( $bucket ) ) {
 			throw new Segurium_Storage_Exception( esc_html( 'Invalid bucket name: ' . $bucket ) );
 		}
@@ -150,26 +238,33 @@ class Segurium_Storage_Backup {
 			throw new Segurium_Storage_Exception( esc_html( 'Failed to create bucket directory ' . $bucket_dir ) );
 		}
 		Segurium_Storage_Fs::write_guards( $bucket_dir );
+	}
 
-		if ( $compression_level < 1 || $compression_level > 9 ) {
-			$compression_level = 6;
+	/**
+	 * Key new envelopes of a bucket are written under.
+	 *
+	 * @param string $bucket Bucket name.
+	 * @return string|null Null for the fixed key.
+	 * @throws Segurium_Storage_Exception When the install key is unavailable.
+	 */
+	private static function write_key( string $bucket ): ?string {
+		if ( ! self::site_keyed( $bucket ) ) {
+			return null;
 		}
-		$compressed = gzencode( $content, $compression_level );
-		if ( false === $compressed ) {
-			throw new Segurium_Storage_Exception( esc_html( 'gzencode failed for bucket ' . $bucket ) );
+		$key = Segurium_Storage_Key::key( Segurium_Storage_Crypto::KEY_MATERIAL, true );
+		if ( null === $key ) {
+			throw new Segurium_Storage_Exception( esc_html( 'Install key unavailable for bucket ' . $bucket ) );
 		}
-		$key = null;
-		if ( self::site_keyed( $bucket ) ) {
-			$key = Segurium_Storage_Key::key( Segurium_Storage_Crypto::KEY_MATERIAL, true );
-			if ( null === $key ) {
-				throw new Segurium_Storage_Exception( esc_html( 'Install key unavailable for bucket ' . $bucket ) );
-			}
-		}
-		$cipher = Segurium_Storage_Crypto::encrypt( $compressed, null, $key );
-		if ( null === $cipher ) {
-			throw new Segurium_Storage_Exception( esc_html( 'Encryption failed for bucket ' . $bucket ) );
-		}
+		return $key;
+	}
 
+	/**
+	 * New backup id with its shard directory in place.
+	 *
+	 * @param string $bucket Bucket name.
+	 * @throws Segurium_Storage_Exception When no id or directory can be made.
+	 */
+	private static function allocate_id( string $bucket ): string {
 		try {
 			$suffix = bin2hex( random_bytes( 4 ) );
 		} catch ( Exception $e ) {
@@ -178,24 +273,34 @@ class Segurium_Storage_Backup {
 		// Microsecond-precision so lexicographic id order stays in sync with
 		// write order when stores land in the same wall-clock second.
 		$backup_id = sprintf( '%d-%s', (int) ( microtime( true ) * 1_000_000 ), $suffix );
-
-		$shard_dir = $bucket_dir . '/' . self::shard_key( $backup_id );
+		$shard_dir = dirname( self::file_path( $bucket, $backup_id ) );
 		if ( ! Segurium_Storage_Fs::ensure_dir( $shard_dir, 0755 ) ) {
 			throw new Segurium_Storage_Exception( esc_html( 'Failed to create shard directory ' . $shard_dir ) );
 		}
+		return $backup_id;
+	}
 
-		$opaque    = self::opaque_name( $backup_id );
-		$sgbk_path = $shard_dir . '/' . $opaque . '.sgbk';
-		$meta_path = $shard_dir . '/' . $opaque . '.meta.json';
-
+	/**
+	 * Write the sidecar of a new envelope and rotate the bucket.
+	 *
+	 * @param string               $bucket     Bucket name.
+	 * @param string               $backup_id  Identifier of the envelope.
+	 * @param string               $ref        Identifier of the thing backed up.
+	 * @param array<string, mixed> $extra_meta Extra sidecar fields.
+	 * @param int                  $bytes      Plaintext size.
+	 * @param string               $sha256     Plaintext hash.
+	 * @param string|null          $key        Install key, null for the fixed key.
+	 * @throws Segurium_Storage_Exception When the sidecar cannot be written.
+	 */
+	private static function finish_store( string $bucket, string $backup_id, string $ref, array $extra_meta, int $bytes, string $sha256, ?string $key ): void {
 		$meta = array_merge(
 			$extra_meta,
 			array(
 				'backup_id'    => $backup_id,
 				'bucket'       => $bucket,
 				'ref'          => $ref,
-				'orig_size'    => strlen( $content ),
-				'sha256_plain' => hash( 'sha256', $content ),
+				'orig_size'    => $bytes,
+				'sha256_plain' => $sha256,
 				'backend'      => Segurium_Storage_Crypto::backend(),
 				'created_at'   => time(),
 			)
@@ -204,19 +309,12 @@ class Segurium_Storage_Backup {
 			$meta['key']    = 'install';
 			$meta['key_id'] = Segurium_Storage_Key::id( $key );
 		}
-
-		if ( ! Segurium_Storage_Fs::atomic_put( $sgbk_path, $cipher ) ) {
-			throw new Segurium_Storage_Exception( esc_html( sprintf( 'Failed to write backup %s/%s', $bucket, $backup_id ) ) );
-		}
 		$meta_json = wp_json_encode( $meta );
-		if ( false === $meta_json || ! Segurium_Storage_Fs::atomic_put( $meta_path, $meta_json ) ) {
-			Segurium_Fs::delete( $sgbk_path );
+		if ( false === $meta_json || ! Segurium_Storage_Fs::atomic_put( self::sharded_base( $bucket, $backup_id ) . '.meta.json', $meta_json ) ) {
+			Segurium_Fs::delete( self::file_path( $bucket, $backup_id ) );
 			throw new Segurium_Storage_Exception( esc_html( sprintf( 'Failed to write backup metadata %s/%s', $bucket, $backup_id ) ) );
 		}
-
-		self::rotate( $bucket, $opaque );
-
-		return $backup_id;
+		self::rotate( $bucket, self::opaque_name( $backup_id ) );
 	}
 
 	/**
@@ -260,41 +358,168 @@ class Segurium_Storage_Backup {
 	 * @return array{content: ?string, reason: ?string}
 	 */
 	public static function restore_detailed( string $bucket, string $backup_id ): array {
-		if ( ! self::is_valid_bucket( $bucket ) || ! self::is_valid_backup_id( $backup_id ) ) {
-			self::log_restore_failure( $bucket, $backup_id, 'invalid_args' );
+		$content = '';
+		$reason  = self::replay(
+			$bucket,
+			$backup_id,
+			static function ( string $piece ) use ( &$content ) {
+				$content .= $piece;
+				return true;
+			}
+		)['reason'];
+		return array(
+			'content' => null === $reason ? $content : null,
+			'reason'  => $reason,
+		);
+	}
+
+	/**
+	 * Write a backup to a file with bounded memory. The plaintext is staged
+	 * and verified first, so neither a damaged backup nor a request that dies
+	 * while decrypting touches the target.
+	 *
+	 * @param string $bucket    Bucket name.
+	 * @param string $backup_id Identifier from {@see store()}.
+	 * @param string $target    File to write; an existing one is overwritten in place.
+	 * @return array{reason: ?string, sha256: string} A reason of
+	 *               {@see restore_detailed()}, `mkdir_failed` or `write_failed`; null on success.
+	 */
+	public static function restore_to( string $bucket, string $backup_id, string $target ): array {
+		$fail = static function ( string $reason ) use ( $bucket, $backup_id ): array {
+			self::log_restore_failure( $bucket, $backup_id, $reason );
 			return array(
-				'content' => null,
-				'reason'  => 'invalid_args',
+				'reason' => $reason,
+				'sha256' => '',
 			);
+		};
+
+		$workspace = Segurium_Storage_Tmp::make_workspace( 'restore' );
+		if ( false === $workspace ) {
+			return $fail( 'write_failed' );
+		}
+		try {
+			$staged = $workspace . '/plain';
+			$handle = Segurium_Fs::open( $staged, 'wb' );
+			if ( false === $handle ) {
+				return $fail( 'write_failed' );
+			}
+			$written = self::replay(
+				$bucket,
+				$backup_id,
+				static function ( string $piece ) use ( $handle ) {
+					return strlen( $piece ) === Segurium_Fs::put( $handle, $piece );
+				}
+			);
+			$flushed = fflush( $handle );
+			Segurium_Fs::close( $handle );
+			if ( null !== $written['reason'] ) {
+				return $written;
+			}
+			if ( ! $flushed ) {
+				return $fail( 'write_failed' );
+			}
+			if ( ! is_dir( dirname( $target ) ) && ! wp_mkdir_p( dirname( $target ) ) ) {
+				return $fail( 'mkdir_failed' );
+			}
+			$existed = file_exists( $target );
+			if ( ! Segurium_Fs::copy( $staged, $target ) ) {
+				if ( ! $existed ) {
+					Segurium_Fs::delete( $target );
+				}
+				return $fail( 'write_failed' );
+			}
+			return $written;
+		} finally {
+			Segurium_Storage_Tmp::destroy( $workspace );
+		}
+	}
+
+	/**
+	 * Feed the plaintext of a backup to a sink and check it against the sidecar.
+	 *
+	 * @param string   $bucket    Bucket name.
+	 * @param string   $backup_id Identifier from {@see store()}.
+	 * @param callable $sink      Receives each piece; false stops the run.
+	 * @return array{reason: ?string, sha256: string}
+	 */
+	private static function replay( string $bucket, string $backup_id, callable $sink ): array {
+		$hash   = hash_init( 'sha256' );
+		$reason = self::replay_envelope(
+			$bucket,
+			$backup_id,
+			static function ( string $piece ) use ( $hash, $sink ) {
+				hash_update( $hash, $piece );
+				return $sink( $piece );
+			}
+		);
+		$sha256 = hash_final( $hash );
+		if ( null === $reason ) {
+			$raw  = Segurium_Fs::read( self::sharded_base( $bucket, $backup_id ) . '.meta.json' );
+			$meta = false === $raw ? null : json_decode( $raw, true );
+			if ( ! is_array( $meta ) || ! isset( $meta['sha256_plain'] ) ) {
+				$reason = 'meta_missing';
+			} elseif ( ! hash_equals( (string) $meta['sha256_plain'], $sha256 ) ) {
+				$reason = 'sha256_mismatch';
+			}
+		}
+		if ( null !== $reason ) {
+			self::log_restore_failure( $bucket, $backup_id, $reason );
+		}
+		return array(
+			'reason' => $reason,
+			'sha256' => null === $reason ? $sha256 : '',
+		);
+	}
+
+	/**
+	 * Decrypt and decompress an envelope of either layout into a sink.
+	 *
+	 * @param string   $bucket    Bucket name.
+	 * @param string   $backup_id Identifier from {@see store()}.
+	 * @param callable $sink      Receives each piece; false stops the run.
+	 * @return string|null Reason tag, or null on success.
+	 */
+	private static function replay_envelope( string $bucket, string $backup_id, callable $sink ): ?string {
+		if ( ! self::is_valid_bucket( $bucket ) || ! self::is_valid_backup_id( $backup_id ) ) {
+			return 'invalid_args';
 		}
 		$base      = self::sharded_base( $bucket, $backup_id );
 		$sgbk_path = $base . '.sgbk';
 		$meta_path = $base . '.meta.json';
 		if ( ! is_file( $sgbk_path ) ) {
-			self::log_restore_failure( $bucket, $backup_id, 'envelope_missing' );
-			return array(
-				'content' => null,
-				'reason'  => 'envelope_missing',
-			);
+			return 'envelope_missing';
 		}
 		if ( ! is_file( $meta_path ) ) {
-			self::log_restore_failure( $bucket, $backup_id, 'meta_missing' );
-			return array(
-				'content' => null,
-				'reason'  => 'meta_missing',
-			);
+			return 'meta_missing';
 		}
-		$cipher = Segurium_Fs::read( $sgbk_path );
-		if ( false === $cipher ) {
-			self::log_restore_failure( $bucket, $backup_id, 'read_failed' );
-			return array(
-				'content' => null,
-				'reason'  => 'read_failed',
-			);
+		$head = Segurium_Fs::read_prefix( $sgbk_path, 5 );
+		if ( false === $head ) {
+			return 'read_failed';
 		}
 		$keys = array( null );
 		if ( self::site_keyed( $bucket ) ) {
 			$keys = array_merge( Segurium_Storage_Key::candidates( Segurium_Storage_Crypto::KEY_MATERIAL ), array( Segurium_Storage_Crypto::site_key(), null ) );
+		}
+		if ( Segurium_Storage_Crypto::MAGIC . chr( Segurium_Storage_Stream::VERSION ) === $head ) {
+			$reason = Segurium_Storage_Stream::unpack( $sgbk_path, $sink, $keys );
+		} else {
+			$reason = self::replay_single_buffer( $sgbk_path, $sink, $keys );
+		}
+		return 'decrypt_failed' === $reason && self::site_keyed( $bucket ) ? self::key_fault( $meta_path ) : $reason;
+	}
+
+	/**
+	 * Decrypt and decompress a version 0x01 envelope.
+	 *
+	 * @param string             $path Envelope to read.
+	 * @param callable           $sink Receives the plaintext.
+	 * @param array<string|null> $keys Keys to try.
+	 * @return string|null Reason tag, or null on success.
+	 */
+	private static function replay_single_buffer( string $path, callable $sink, array $keys ): ?string {
+		$cipher = Segurium_Fs::read( $path );
+		if ( false === $cipher ) {
+			return 'read_failed';
 		}
 		$compressed = null;
 		foreach ( $keys as $key ) {
@@ -303,42 +528,16 @@ class Segurium_Storage_Backup {
 				break;
 			}
 		}
+		unset( $cipher );
 		if ( null === $compressed ) {
-			$reason = self::site_keyed( $bucket ) ? self::key_fault( $meta_path ) : 'decrypt_failed';
-			self::log_restore_failure( $bucket, $backup_id, $reason );
-			return array(
-				'content' => null,
-				'reason'  => $reason,
-			);
+			return 'decrypt_failed';
 		}
 		$plain = @gzdecode( $compressed ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+		unset( $compressed );
 		if ( false === $plain ) {
-			self::log_restore_failure( $bucket, $backup_id, 'gzdecode_failed' );
-			return array(
-				'content' => null,
-				'reason'  => 'gzdecode_failed',
-			);
+			return 'gzdecode_failed';
 		}
-		$meta_raw = Segurium_Fs::read( $meta_path );
-		$meta     = ( false === $meta_raw ) ? null : json_decode( $meta_raw, true );
-		if ( ! is_array( $meta ) || ! isset( $meta['sha256_plain'] ) ) {
-			self::log_restore_failure( $bucket, $backup_id, 'meta_missing' );
-			return array(
-				'content' => null,
-				'reason'  => 'meta_missing',
-			);
-		}
-		if ( ! hash_equals( (string) $meta['sha256_plain'], hash( 'sha256', $plain ) ) ) {
-			self::log_restore_failure( $bucket, $backup_id, 'sha256_mismatch' );
-			return array(
-				'content' => null,
-				'reason'  => 'sha256_mismatch',
-			);
-		}
-		return array(
-			'content' => $plain,
-			'reason'  => null,
-		);
+		return false === $sink( $plain ) ? 'write_failed' : null;
 	}
 
 	/**

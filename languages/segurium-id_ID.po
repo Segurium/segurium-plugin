@@ -5,7 +5,7 @@ msgstr ""
 "Project-Id-Version: Segurium – Free Malware Removal & Antivirus Scanner, Hacked Website Cleanup, Firewall, 2FA 1.3.1\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/segurium\n"
 "POT-Creation-Date: 2026-09-02T15:38:54+00:00\n"
-"PO-Revision-Date: 2026-09-02 12:00+0000\n"
+"PO-Revision-Date: 2026-12-29 04:31+0000\n"
 "Last-Translator: Segurium <hello@segurium.com>\n"
 "Language-Team: Indonesian <id@li.org>\n"
 "Language: id_ID\n"
@@ -4884,3 +4884,76 @@ msgstr "Dibatalkan"
 
 msgid "plus VAT where it applies"
 msgstr "ditambah PPN jika berlaku"
+
+#. translators: %s: PHP error message, in English.
+msgid "PHP stopped with a fatal error: %s"
+msgstr "PHP berhenti dengan kesalahan fatal: %s"
+
+msgid "Too many files to track."
+msgstr "Terlalu banyak berkas untuk dilacak."
+
+msgid "Cannot read the folder."
+msgstr "Tidak dapat membaca folder."
+
+msgid "Scheduled tasks can run."
+msgstr "Tugas terjadwal dapat berjalan."
+
+msgid "Requires DISABLE_WP_CRON to stay off, or a system cron job."
+msgstr "Memerlukan DISABLE_WP_CRON tetap nonaktif, atau tugas cron sistem."
+
+msgid "WordPress cannot reach wp-cron.php. Ask your host to allow it."
+msgstr "WordPress tidak dapat menjangkau wp-cron.php. Minta penyedia hosting Anda untuk mengizinkannya."
+
+msgid "WP-Cron works"
+msgstr "WP-Cron berfungsi"
+
+msgid "Delete without a backup?"
+msgstr "Hapus tanpa cadangan?"
+
+#. translators: %s: size limit, for example 200 MB. A list of files follows.
+msgid "Too large to back up (limit: %s). Deleting is permanent: Restore will not be available."
+msgstr "Terlalu besar untuk dicadangkan (batas: %s). Penghapusan bersifat permanen: Pemulihan tidak akan tersedia."
+
+msgid "Must-use plugins"
+msgstr "Plugin must-use"
+
+msgid "WordPress loads these files on every request."
+msgstr "WordPress memuat berkas ini pada setiap permintaan."
+
+msgid "No changes"
+msgstr "Tidak ada perubahan"
+
+#. translators: marker on a file that appeared in the must-use plugins folder
+msgid "New"
+msgstr "Baru"
+
+#. translators: marker on a file of the must-use plugins folder whose content changed
+msgid "Changed"
+msgstr "Berubah"
+
+#. translators: button that accepts the listed file changes as the expected state
+msgid "Accept"
+msgstr "Terima"
+
+#. translators: %s: plugin or theme name
+msgid "%s will be deleted from your site. A backup will be created. Continue?"
+msgstr "%s akan dihapus dari situs Anda. Cadangan akan dibuat. Lanjutkan?"
+
+msgid "The files could not be deleted. Check the file permissions and try again."
+msgstr "Berkas tidak dapat dihapus. Periksa izin berkas dan coba lagi."
+
+#. translators: 1: file size, for example 401 MB. 2: size limit, for example 200 MB.
+msgid "File is too large to back up: %1$s, the limit is %2$s."
+msgstr "Berkas terlalu besar untuk dicadangkan: %1$s, batasnya %2$s."
+
+msgid "Segurium includes brute-force protection. Set the limits in the Brute-Force tab."
+msgstr "Segurium menyertakan perlindungan brute force. Atur batasnya pada tab Brute Force."
+
+msgid "AIOS country blocking is a Premium feature and is not imported. Configure manually in the Geo Blocking tab."
+msgstr "Pemblokiran negara AIOS adalah fitur Premium dan tidak diimpor. Atur secara manual pada tab Pemblokiran Geografis."
+
+msgid "Segurium includes two-factor authentication. Turn it on in the 2FA tab, then each user sets it up again."
+msgstr "Segurium menyertakan autentikasi dua faktor. Aktifkan pada tab 2FA, lalu tiap pengguna menyiapkannya kembali."
+
+msgid "Solid Security country settings are not imported. Configure manually in the Geo Blocking tab."
+msgstr "Pengaturan negara Solid Security tidak diimpor. Atur secara manual pada tab Pemblokiran Geografis."

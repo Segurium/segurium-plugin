@@ -3,7 +3,7 @@
  * Plugin Name: Segurium – Free Malware Removal & Auto Cleanup for Hacked Websites, Antivirus Scanner, Vulnerability Alerts
  * Plugin URI:  https://segurium.com
  * Description: Website hacked? Free malware removal and auto cleanup on every site you run, plus vulnerability alerts, firewall and 2FA. Same setup everywhere.
- * Version:     1.8.2
+ * Version:     1.8.3
  * Author:      Segurium
  * License:     GPL-2.0-or-later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'SEGURIUM_VERSION', '1.8.2' );
+define( 'SEGURIUM_VERSION', '1.8.3' );
 define( 'SEGURIUM_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SEGURIUM_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SEGURIUM_PLUGIN_FILE', __FILE__ );
@@ -469,6 +469,7 @@ function segurium_load_full_plugin() {
 	// the second time.
 	require_once SEGURIUM_PLUGIN_DIR . 'includes/storage/class-segurium-storage-ip-list-cache.php';
 	require_once SEGURIUM_PLUGIN_DIR . 'includes/segurium-ajax-envelope.php';
+	require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-ajax-fatal.php';
 	require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-text-helpers.php';
 	require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-entitlements.php';
 	require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-pro-transition.php';
@@ -542,6 +543,7 @@ function segurium_load_full_plugin() {
 	require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-checkout-telemetry.php';
 	require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-deactivation-reason.php';
 	require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-integrity.php';
+	require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-integrity-mu-baseline.php';
 	require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-integrity-component-discovery.php';
 	require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-integrity-scan-state.php';
 	require_once SEGURIUM_PLUGIN_DIR . 'includes/class-segurium-integrity-server-state.php';
@@ -658,6 +660,7 @@ require_once SEGURIUM_PLUGIN_DIR . 'includes/storage/class-segurium-storage-fs.p
 require_once SEGURIUM_PLUGIN_DIR . 'includes/storage/class-segurium-storage-crypto.php';
 require_once SEGURIUM_PLUGIN_DIR . 'includes/storage/class-segurium-storage-key.php';
 require_once SEGURIUM_PLUGIN_DIR . 'includes/storage/class-segurium-storage-tmp.php';
+require_once SEGURIUM_PLUGIN_DIR . 'includes/storage/class-segurium-storage-stream.php';
 require_once SEGURIUM_PLUGIN_DIR . 'includes/storage/class-segurium-storage-backup.php';
 require_once SEGURIUM_PLUGIN_DIR . 'includes/storage/class-segurium-storage-ip-list.php';
 require_once SEGURIUM_PLUGIN_DIR . 'includes/storage/class-segurium-storage-ip-list-cache.php';
@@ -1022,6 +1025,10 @@ if ( null === $segurium_groups ) {
 	// Heavy tier: full plugin (current behaviour). Keeps tests, CLI,
 	// cron, and any actual Segurium AJAX/admin work fully wired.
 	segurium_load_full_plugin();
+
+	if ( 'ajax_segurium' === $segurium_tier ) {
+		Segurium_Ajax_Fatal::arm();
+	}
 
 	if ( 'testing' !== $segurium_tier ) {
 		segurium_fs();

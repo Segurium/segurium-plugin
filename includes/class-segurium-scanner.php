@@ -62,6 +62,11 @@ class Segurium_Scanner {
 	const FAULT_INVALID_PAYLOAD = 'invalid_payload';
 	const FAULT_REWIND_FAILED   = 'rewind_failed';
 
+	const LEASE_RENEW_SECONDS = 10;
+
+	// A slow disk needs longer than the tick lease to read a file of MAX_FILE_SIZE.
+	const HASH_IN_PIECES_SIZE = 8388608;
+
 	/**
 	 * Absolute path to the WordPress root directory.
 	 *
@@ -159,14 +164,40 @@ class Segurium_Scanner {
 	private $load_fault = '';
 
 	/**
+	 * Scan whose heartbeat is refreshed with the lease, '' for none.
+	 *
+	 * @var string
+	 */
+	private $scan_id;
+
+	/**
+	 * Time of the last lease renewal.
+	 *
+	 * @var float
+	 */
+	private $lease_renewed_at = 0.0;
+
+	/**
+	 * Length of each log when only this worker writes to it.
+	 *
+	 * @var array<string,int>
+	 */
+	private $expected_bytes = array(
+		'result_bytes'  => 0,
+		'skips_bytes'   => 0,
+		'visited_bytes' => 0,
+	);
+
+	/**
 	 * Constructor.
 	 *
 	 * @param string $base_path        Absolute path to WordPress root.
 	 * @param string $data_dir         Absolute path to plugin data directory.
 	 * @param float  $time_limit       Maximum seconds per chunk.
 	 * @param array  $exclude_patterns Glob patterns to exclude from scanning.
+	 * @param string $scan_id          Scan to keep alive while a chunk works.
 	 */
-	public function __construct( $base_path, $data_dir, $time_limit = 25, $exclude_patterns = array() ) {
+	public function __construct( $base_path, $data_dir, $time_limit = 25, $exclude_patterns = array(), $scan_id = '' ) {
 		$this->base_path        = rtrim( $base_path, '/' );
 		$this->data_dir         = rtrim( $data_dir, '/' );
 		$this->time_limit       = $time_limit;
@@ -174,6 +205,7 @@ class Segurium_Scanner {
 		$this->skips_file       = $this->data_dir . '/scanner-skips.jsonl';
 		$this->visited_file     = $this->data_dir . '/scanner-visited.jsonl';
 		$this->exclude_patterns = self::compile_patterns( $exclude_patterns );
+		$this->scan_id          = (string) $scan_id;
 	}
 
 	/**
@@ -225,6 +257,29 @@ class Segurium_Scanner {
 			if ( preg_match( $regex, $relative ) ) {
 				return true;
 			}
+		}
+		return false;
+	}
+
+	/**
+	 * Whether the walk skips a file. A matching folder is pruned, so every ancestor counts.
+	 *
+	 * @param string[] $compiled Output of compile_patterns().
+	 * @param string   $rel      Site-relative path.
+	 */
+	public static function path_excluded( array $compiled, string $rel ): bool {
+		$path = $rel;
+		while ( '' !== $path && '.' !== $path ) {
+			foreach ( $compiled as $regex ) {
+				if ( preg_match( $regex, $path ) ) {
+					return true;
+				}
+			}
+			$parent = dirname( $path );
+			if ( $parent === $path ) {
+				break;
+			}
+			$path = $parent;
 		}
 		return false;
 	}
@@ -289,7 +344,44 @@ class Segurium_Scanner {
 		// Best-effort append; never throw — a skip-log write failure must
 		// not abort the scan or mask the underlying skip we're trying to
 		// surface.
-		Segurium_Fs::write( $this->skips_file, $line . "\n", FILE_APPEND | LOCK_EX );
+		$this->append_log( 'skips_bytes', $this->skips_file, $line . "\n" );
+	}
+
+	/**
+	 * Append one line to the skips or visited log.
+	 *
+	 * @param string $key  Key of the log in the state.
+	 * @param string $path Log path.
+	 * @param string $line Line with its newline.
+	 */
+	private function append_log( $key, $path, $line ) {
+		$written = Segurium_Fs::write( $path, $line, FILE_APPEND | LOCK_EX );
+		if ( false === $written ) {
+			// A failed write can leave a part of the line behind. More bytes are not ours.
+			$left = $this->byte_length( $path ) - $this->expected_bytes[ $key ];
+			if ( $left > 0 && $left < strlen( $line ) ) {
+				$this->expected_bytes[ $key ] += $left;
+			}
+			return false;
+		}
+		$this->expected_bytes[ $key ] += $written;
+		return true;
+	}
+
+	/**
+	 * Renew the tick lease and the scan heartbeat.
+	 *
+	 * @param bool $now Renew even when the last renewal is recent.
+	 * @throws RuntimeException When another worker has taken the scan over.
+	 */
+	private function keep_lease( $now = false ) {
+		if ( ! $now && microtime( true ) - $this->lease_renewed_at < self::LEASE_RENEW_SECONDS ) {
+			return;
+		}
+		$this->lease_renewed_at = microtime( true );
+		if ( class_exists( 'Segurium_Scan_Runner' ) && ! Segurium_Scan_Runner::renew_liveness( $this->scan_id ) ) {
+			throw new RuntimeException( 'SCANNER_LEASE_LOST: another worker took the scan over during the listing' );
+		}
 	}
 
 	/**
@@ -337,6 +429,7 @@ class Segurium_Scanner {
 		// Truncate any leftover logs from the previous run.
 		Segurium_Fs::write( $this->skips_file, '' );
 		Segurium_Fs::write( $this->visited_file, '' );
+		$this->expected_bytes = $this->log_lengths();
 		$this->save_state();
 	}
 
@@ -438,10 +531,14 @@ class Segurium_Scanner {
 			$this->visited_file                  => (int) $this->state['visited_bytes'],
 		);
 		$ok      = true;
+		foreach ( $this->log_lengths() as $key => $length ) {
+			$this->expected_bytes[ $key ] = min( $length, (int) $this->state[ $key ] );
+		}
 		foreach ( $targets as $path => $bytes ) {
 			if ( '' === $path || $this->byte_length( $path ) <= $bytes ) {
 				continue;
 			}
+			$this->keep_lease( true );
 			if ( Segurium_Fs::truncate( $path, $bytes ) ) {
 				continue;
 			}
@@ -490,8 +587,20 @@ class Segurium_Scanner {
 	 * @return int
 	 */
 	private function byte_length( $path ) {
+		clearstatcache();
 		$size = Segurium_Fs::size( (string) $path );
 		return false === $size ? 0 : (int) $size;
+	}
+
+	/**
+	 * Current length of the three logs, under their keys in the state.
+	 */
+	private function log_lengths() {
+		return array(
+			'result_bytes'  => $this->byte_length( $this->state['result_file'] ),
+			'skips_bytes'   => $this->byte_length( $this->skips_file ),
+			'visited_bytes' => $this->byte_length( $this->visited_file ),
+		);
 	}
 
 	/**
@@ -511,6 +620,7 @@ class Segurium_Scanner {
 			if ( $did_work && ( $this->is_time_up() || ( $max_files > 0 && $files_done >= $max_files ) ) ) {
 				break;
 			}
+			$this->keep_lease();
 
 			if ( ! empty( $this->state['pending_files'] ) ) {
 				$file = array_shift( $this->state['pending_files'] );
@@ -554,7 +664,9 @@ class Segurium_Scanner {
 	 * become committed the moment the state naming their offsets lands;
 	 * until then `rewind_outputs()` can discard them wholesale. That is
 	 * what lets the walker append thousands of result rows per chunk
-	 * while rewriting the state exactly once.
+	 * while rewriting the state exactly once. A worker without the lease, or
+	 * with foreign rows in a log, throws and cuts nothing: the owner may
+	 * have rows there.
 	 *
 	 * @param array $checkpoint State as it stood when the chunk started.
 	 * @return void
@@ -570,9 +682,18 @@ class Segurium_Scanner {
 		Segurium_Fs::sync( $this->skips_file );
 		Segurium_Fs::sync( $this->visited_file );
 
-		$this->state['result_bytes']  = $this->byte_length( $result_file );
-		$this->state['skips_bytes']   = $this->byte_length( $this->skips_file );
-		$this->state['visited_bytes'] = $this->byte_length( $this->visited_file );
+		$this->keep_lease( true );
+		$lengths = $this->log_lengths();
+		if ( $lengths !== $this->expected_bytes ) {
+			throw new RuntimeException(
+				sprintf(
+					'SCANNER_FOREIGN_ROWS: another worker wrote to the logs, %d bytes found, %d expected',
+					(int) array_sum( $lengths ),
+					(int) array_sum( $this->expected_bytes )
+				)
+			);
+		}
+		$this->state = array_merge( $this->state, $lengths );
 
 		if ( Segurium_State_File::atomic_write_json( $this->state_file, $this->state ) ) {
 			return;
@@ -668,6 +789,7 @@ class Segurium_Scanner {
 
 		// phpcs:ignore Generic.CodeAnalysis.AssignmentInCondition.FoundInWhileCondition
 		while ( false !== ( $entry = readdir( $handle ) ) ) {
+			$this->keep_lease();
 			if ( '.' === $entry || '..' === $entry ) {
 				continue;
 			}
@@ -683,6 +805,7 @@ class Segurium_Scanner {
 		closedir( $handle );
 
 		foreach ( array_reverse( $subdirs ) as $subdir ) {
+			$this->keep_lease();
 			if ( $this->is_excluded( $subdir ) ) {
 				$this->record_skip( self::SKIP_EXCLUDED, $subdir );
 				continue;
@@ -720,7 +843,7 @@ class Segurium_Scanner {
 			return;
 		}
 
-		$hash = Segurium_Fs::hash_file( 'sha256', $filepath );
+		$hash = $this->hash( $filepath, (int) $size );
 		if ( false === $hash ) {
 			$this->record_skip( self::SKIP_HASH_FAILED, $filepath );
 			return;
@@ -753,7 +876,30 @@ class Segurium_Scanner {
 			)
 		);
 
+		$this->keep_lease();
 		$this->record_append( $record . "\n" );
+	}
+
+	/**
+	 * SHA-256 of a file, keeping the lease while a big one is read.
+	 *
+	 * @param string $filepath Absolute path to the file.
+	 * @param int    $size     File size in bytes.
+	 * @return string|false
+	 */
+	private function hash( $filepath, $size ) {
+		if ( $size <= self::HASH_IN_PIECES_SIZE ) {
+			return Segurium_Fs::hash_file( 'sha256', $filepath );
+		}
+		$context = hash_init( 'sha256' );
+		$read    = Segurium_Fs::read_stream(
+			$filepath,
+			function ( $piece ) use ( $context ) {
+				hash_update( $context, $piece );
+				$this->keep_lease();
+			}
+		);
+		return $read ? hash_final( $context ) : false;
 	}
 
 	/**
@@ -793,6 +939,7 @@ class Segurium_Scanner {
 			}
 
 			++$this->state['files_found'];
+			$this->expected_bytes['result_bytes'] += $written;
 		} finally {
 			Segurium_Fs::flock( $fh, LOCK_UN );
 			Segurium_Fs::close( $fh );
@@ -812,7 +959,7 @@ class Segurium_Scanner {
 		if ( false === $line ) {
 			return;
 		}
-		if ( false !== Segurium_Fs::write( $this->visited_file, $line . "\n", FILE_APPEND | LOCK_EX ) ) {
+		if ( $this->append_log( 'visited_bytes', $this->visited_file, $line . "\n" ) ) {
 			return;
 		}
 		// The in-memory set carries this chunk regardless. Surfacing the

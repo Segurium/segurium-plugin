@@ -21,6 +21,13 @@ class Segurium_Server_State {
 
 	const RECENT_DAYS = 14;
 
+	const FIXED_BATCH_MAX = 5000;
+	const FIXED_BATCH_MIN = 100;
+
+	// One hash costs 690 bytes on its way through wpdb::prepare(), measured over 200,000 hashes.
+	const FIXED_BATCH_ROW     = 1024;
+	const FIXED_BATCH_RESERVE = 8388608;
+
 	/**
 	 * Plugin data directory path (retained for legacy constructor compatibility).
 	 *
@@ -173,6 +180,98 @@ class Segurium_Server_State {
 		$this->update_file_state( $path, 'ignored', $timestamp );
 	}
 
+	/** Load the ignore lists; null when the file exists and cannot be read. */
+	private static function load_ignore_lists() {
+		$lists = new Segurium_Ignore_Lists( Segurium_Storage_Fs::data_dir() );
+		if ( $lists->load() || $lists->is_absent() ) {
+			return $lists;
+		}
+		Segurium_Debug::log( '[segurium-server-state] ignore_lists_unreadable' );
+		return null;
+	}
+
+	/**
+	 * Reopen an ignored file on a detection the user's ignore lists do not cover. Scan
+	 * exclusions do not count: only a scan that applies none can detect such a file.
+	 *
+	 * @param string $path      Relative file path.
+	 * @param string $sha256    Detected content.
+	 * @param int    $timestamp Unix timestamp.
+	 */
+	public static function reopen_unlisted( string $path, string $sha256, int $timestamp ) {
+		if ( 'ignored' !== Segurium_File_State::get_status( $path ) ) {
+			return;
+		}
+		$lists = self::load_ignore_lists();
+		if ( null !== $lists && ! $lists->is_path_ignored( $path ) && ! $lists->is_hash_ignored( $path, $sha256 ) ) {
+			Segurium_File_State::move_by_hashes( array( hash( 'sha256', $path ) ), 'ignored', 'open', $timestamp );
+		}
+	}
+
+	/**
+	 * Settle the files a completed full scan skipped by an ignore rule. Runs before
+	 * mark_fixed_after_scan(), which takes each listed file without a threat for clean.
+	 *
+	 * @param string[] $threat_paths Paths this scan detected.
+	 * @param int      $timestamp    Unix timestamp.
+	 */
+	public function apply_ignore_rules( array $threat_paths, int $timestamp ) {
+		// Rows first: an Ignore click saves the list before the row, so every ignored row has its entry.
+		$open    = Segurium_File_State::list_by_status( 'open' );
+		$ignored = Segurium_File_State::list_by_status( 'ignored' );
+		$lists   = self::load_ignore_lists();
+		if ( null === $lists ) {
+			return;
+		}
+		$excluded = Segurium_Scanner::compile_patterns( Segurium::get_instance()->get_scan_exclusions() );
+		$by_hash  = array_flip( array_column( $lists->get_hash_list(), 'path' ) );
+		$threats  = array_flip( $threat_paths );
+
+		$hide = array();
+		foreach ( $open as $row ) {
+			$path = $row['file_path'];
+			$abs  = wp_normalize_path( Segurium_Path_Helpers::wp_root() . $path );
+			if ( isset( $threats[ $path ] ) || ! file_exists( $abs ) ) {
+				continue;
+			}
+			if ( $lists->is_path_ignored( $path )
+				|| ( isset( $by_hash[ $path ] ) && $lists->is_hash_ignored( $path, Segurium_Fs::hash_file( 'sha256', $abs ) ) )
+				|| Segurium_Scanner::path_excluded( $excluded, $path )
+			) {
+				$hide[] = $row['file_path_hash'];
+			}
+		}
+		$gone = array();
+		foreach ( $ignored as $row ) {
+			$path = $row['file_path'];
+			$abs  = wp_normalize_path( Segurium_Path_Helpers::wp_root() . $path );
+			if ( ! $lists->is_path_ignored( $path ) && ! isset( $by_hash[ $path ] ) && ! file_exists( $abs ) ) {
+				$gone[] = $row['file_path_hash'];
+			}
+		}
+		Segurium_File_State::move_by_hashes( $hide, 'open', 'ignored', $timestamp );
+		Segurium_File_State::move_by_hashes( $gone, 'ignored', 'fixed', $timestamp );
+	}
+
+	/**
+	 * Hashes one UPDATE may carry.
+	 *
+	 * @param int $limit_bytes PHP memory limit, zero or less when there is none.
+	 * @param int $used_bytes  Memory in use.
+	 */
+	public static function fixed_batch_size( int $limit_bytes, int $used_bytes ): int {
+		if ( $limit_bytes <= 0 ) {
+			return self::FIXED_BATCH_MAX;
+		}
+		$rows = intdiv( max( 0, $limit_bytes - $used_bytes - self::FIXED_BATCH_RESERVE ), self::FIXED_BATCH_ROW );
+		return max( self::FIXED_BATCH_MIN, min( self::FIXED_BATCH_MAX, $rows ) );
+	}
+
+	/** Batch size for the memory free right now. */
+	private static function free_batch_size(): int {
+		return self::fixed_batch_size( (int) Segurium_Async_Scan_Submitter::memory_limit_bytes(), memory_get_usage( true ) );
+	}
+
 	/**
 	 * Mark previously open findings as fixed when they no longer appear as a
 	 * threat after the latest scan.
@@ -183,38 +282,50 @@ class Segurium_Server_State {
 	 *    (deleted out-of-band before this scan ran).
 	 *
 	 * @param array    $threat_paths  Paths still flagged as threats.
-	 * @param array    $scanned_paths All paths scanned in this run.
+	 * @param iterable $scanned_paths All paths scanned in this run. Read once, never held whole.
 	 * @param int|null $timestamp     Resolution timestamp.
 	 * @return void
 	 */
 	public function mark_fixed_after_scan( $threat_paths, $scanned_paths, $timestamp = null ) {
-		$scanned_set = array_flip( array_map( 'strval', $scanned_paths ) );
-		$threat_set  = array_flip( array_map( 'strval', $threat_paths ) );
-		$ts          = null === $timestamp ? time() : (int) $timestamp;
+		global $wpdb;
+		$threat_set       = array_flip( array_map( 'strval', $threat_paths ) );
+		$open_rows        = array();
+		$wpdb->last_error = '';
+		foreach ( Segurium_File_State::list_by_status( 'open' ) as $row ) {
+			if ( ! isset( $threat_set[ $row['file_path'] ] ) ) {
+				$open_rows[] = $row;
+			}
+		}
+		if ( '' !== (string) $wpdb->last_error ) {
+			Segurium_Debug::log( '[segurium-server-state] open_findings_unreadable' );
+		} elseif ( empty( $open_rows ) ) {
+			return;
+		}
+		$ts = null === $timestamp ? time() : (int) $timestamp;
 
 		// Pass 1: scanned-but-clean files → fixed.
 		$hashes = array();
-		foreach ( array_keys( $scanned_set ) as $path ) {
+		$room   = self::free_batch_size();
+		foreach ( $scanned_paths as $path ) {
+			$path = (string) $path;
 			if ( isset( $threat_set[ $path ] ) ) {
 				continue;
 			}
-			$hashes[] = hash( 'sha256', (string) $path );
+			$hashes[] = hash( 'sha256', $path );
+			if ( count( $hashes ) >= $room ) {
+				Segurium_File_State::mark_fixed_by_hashes( $hashes, $ts );
+				Segurium_Scan_Runner::renew_liveness( '' );
+				$hashes = array();
+				$room   = self::free_batch_size();
+			}
 		}
 		if ( ! empty( $hashes ) ) {
 			Segurium_File_State::mark_fixed_by_hashes( $hashes, $ts );
 		}
 
 		// Pass 2: previously-flagged files deleted from disk → fixed.
-		$open_rows = Segurium_File_State::list_open_paths();
-		if ( empty( $open_rows ) ) {
-			return;
-		}
-
 		$deleted_hashes = array();
 		foreach ( $open_rows as $row ) {
-			if ( isset( $threat_set[ $row['file_path'] ] ) ) {
-				continue;
-			}
 			$abs = wp_normalize_path( Segurium_Path_Helpers::wp_root() . $row['file_path'] );
 			if ( ! file_exists( $abs ) ) {
 				$deleted_hashes[] = $row['file_path_hash'];

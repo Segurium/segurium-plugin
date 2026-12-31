@@ -45,15 +45,11 @@ class Segurium_Backup {
 		if ( ! file_exists( $file_path ) || ! is_readable( $file_path ) ) {
 			return false;
 		}
-		$content = Segurium_Fs::read( $file_path );
-		if ( false === $content ) {
-			return false;
-		}
 		try {
-			return Segurium_Storage::backup_store(
+			return Segurium_Storage::backup_store_file(
 				self::BUCKET,
 				$file_path,
-				$content,
+				$file_path,
 				array(
 					'original_path' => $file_path,
 					'sha256'        => (string) $sha256,
@@ -79,20 +75,12 @@ class Segurium_Backup {
 		if ( null === $meta ) {
 			return false;
 		}
-		$content = Segurium_Storage::backup_restore( self::BUCKET, (string) $backup_id );
-		if ( null === $content ) {
-			return false;
-		}
 		$target = isset( $meta['original_path'] ) ? (string) $meta['original_path'] : '';
 		if ( '' === $target ) {
 			return false;
 		}
-		$dir = dirname( $target );
-		if ( ! is_dir( $dir ) ) {
-			wp_mkdir_p( $dir );
-		}
 		// In-place restore to the file's recorded original_path; the original file IS the destination, never the plugin folder.
-		return false !== Segurium_Fs::write( $target, $content );
+		return null === Segurium_Storage::backup_restore_to( self::BUCKET, (string) $backup_id, $target )['reason'];
 	}
 
 	/**

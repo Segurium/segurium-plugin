@@ -3063,6 +3063,8 @@
         var isBar       = el('segurium-is-progress-bar');
         var isProgressLabel = el('segurium-is-progress-label');
         var isTbody     = el('segurium-integrity-state-tbody');
+        var isMuTbody   = el('segurium-integrity-mu-tbody');
+        var isMuOpen    = false;
         var isRescanNotice = el('segurium-is-rescan-notice');
         if (!isBtn) return;
 
@@ -3183,9 +3185,132 @@
             isRescanNotice.hidden = msg === '';
         }
 
+        // The must-use folder is one row in its own tbody: no entry of the
+        // component list, so paging, Fix all and the counters never see it.
+        var MU_COMP = { type: 'mu-plugin', slug: 'mu-plugins', files: [] };
+
+        function muStatusSpan(cls, text) {
+            return '<span class="segurium-is-status segurium-is-status--' + cls + '">' + escHtml(text) + '</span>';
+        }
+
+        function muKindLabel(kind) {
+            return kind === 'changed' ? (i18n.muChanged || 'Changed') : (i18n.muNew || 'New');
+        }
+
+        function buildISMuStatus(mu) {
+            if (mu.error) {
+                return '<span class="segurium-is-status segurium-is-status--issues" title="' + escAttr(mu.error) + '">' +
+                    escHtml(mu.error_message || mu.error) + '</span>';
+            }
+            if (!mu.total) return muStatusSpan('clean', i18n.muNoChanges || 'No changes');
+            var parts = [];
+            if (mu['new']) parts.push(muStatusSpan('outdated', mu['new'] + ' ' + muKindLabel('new')));
+            if (mu.changed) parts.push(muStatusSpan('outdated', mu.changed + ' ' + muKindLabel('changed')));
+            if (mu.malicious) {
+                parts.push('<span class="segurium-state--malware">' + escHtml(i18n.verdictMalwareSuffix || '(!) malware') + '</span>');
+            }
+            return parts.join(', ');
+        }
+
+        function buildISMuFileRow(change) {
+            var marker = '<span class="segurium-is-status--outdated">' + escHtml(muKindLabel(change.kind)) + '</span>';
+            if (change.malicious) {
+                marker += ' <span class="segurium-state--malware"> / ' + escHtml(i18n.verdictMalwareSuffix || '(!) malware') + '</span>' +
+                    ' <a class="segurium-is-mu-scanner-link" href="' + escAttr(buildTabUrl('scanner')) + '">' +
+                    escHtml(i18n.muScannerTab || 'Malware Scanner') + '</a>';
+            }
+            // A leading slash marks a name stored encoded; the request could not carry that name back.
+            var viewBtn = change.path.charAt(0) === '/' ? '' :
+                '<button class="button button-small segurium-is-view-btn" data-type="' + MU_COMP.type + '"' +
+                ' data-slug="' + MU_COMP.slug + '" data-path="' + escAttr(change.path) + '">' +
+                escHtml(i18n.view || 'View') + '</button>';
+            return '<tr><td>' + escHtml(change.path) + '</td><td>' + marker + '</td><td>' + viewBtn + '</td></tr>';
+        }
+
+        function showISMuDetail(mu, parentTr) {
+            var changes = mu.changes || [];
+            var rows = changes.map(buildISMuFileRow).join('');
+            if (mu.total > changes.length) {
+                rows += '<tr class="segurium-is-mu-more"><td colspan="3">+' + (mu.total - changes.length) + '</td></tr>';
+            }
+            var detailTr = document.createElement('tr');
+            detailTr.className = 'segurium-is-detail-row';
+            detailTr.innerHTML = '<td colspan="6"><table class="segurium-is-file-table widefat"><thead><tr>' +
+                '<th>' + escHtml(i18n.file || 'File') + '</th>' +
+                '<th>' + escHtml(i18n.state || 'State') + '</th>' +
+                '<th>' + escHtml(i18n.actions || 'Actions') + '</th>' +
+                '</tr></thead><tbody>' + rows + '</tbody></table></td>';
+            parentTr.classList.add('segurium-is-expanded');
+            parentTr.after(detailTr);
+            bindISFileActionHandlers(detailTr, MU_COMP);
+        }
+
+        function renderISMuRow(mu) {
+            if (!isMuTbody) return;
+            isMuTbody.innerHTML = '';
+            if (!mu) return;
+
+            var hasChanges = (mu.changes || []).length > 0;
+            var statusHtml = buildISMuStatus(mu);
+            if (mu.stale) {
+                statusHtml += '<span class="segurium-is-status segurium-is-status--rescan">' + escHtml(i18n.intRescanNeeded || 'Rescan needed') + '</span>';
+            }
+            var tr = document.createElement('tr');
+            tr.className = 'segurium-is-mu-row';
+            tr.innerHTML = '<td>' + (hasChanges
+                    ? '<span class="segurium-is-expand-icon">' + icon('chevron-right') + '</span>'
+                    : '<span style="display:inline-block;width:16px;"></span>') + '</td>' +
+                '<td><span class="segurium-is-type-icon">' + icon('plug') + '</span> ' + escHtml(i18n.muName || 'Must-use plugins') +
+                '<br><span class="segurium-is-update-note">' + escHtml(i18n.muHint || '') + '</span></td>' +
+                '<td class="segurium-is-mu-status">' + statusHtml + '</td>' +
+                '<td class="segurium-is-mu-files">' + (parseInt(mu.files, 10) || 0) + '</td>' +
+                '<td>' + (mu.scanned_at
+                    ? '<span title="' + escAttr(formatDate(mu.scanned_at)) + '">' + timeAgo(mu.scanned_at) + '</span>'
+                    : '') + '</td>' +
+                '<td>' + ((mu.total - mu.malicious) > 0
+                    ? '<button class="button button-small segurium-is-mu-accept"' + (mu.stale ? ' disabled' : '') + '>' +
+                        escHtml(i18n.muAccept || 'Accept') + '</button>'
+                    : '') + '</td>';
+            isMuTbody.appendChild(tr);
+
+            var acceptBtn = tr.querySelector('.segurium-is-mu-accept');
+            if (acceptBtn) {
+                acceptBtn.addEventListener('click', function () {
+                    acceptBtn.disabled = true;
+                    post({
+                        action: 'segurium_integrity_mu_accept',
+                        nonce: seguriumScan.nonce,
+                        scanned_at: mu.scanned_at
+                    }).then(function (r) {
+                        if (!r.success) seguriumNoticeFromError(r.data, i18n.errUnexpectedError);
+                        loadIntegrityState();
+                    }).catch(function () { loadIntegrityState(); });
+                });
+            }
+
+            if (!hasChanges) {
+                isMuOpen = false;
+                return;
+            }
+            tr.style.cursor = 'pointer';
+            tr.addEventListener('click', function (e) {
+                if (e.target.closest('button, a')) return;
+                var next = tr.nextElementSibling;
+                isMuOpen = !(next && next.classList.contains('segurium-is-detail-row'));
+                if (isMuOpen) {
+                    showISMuDetail(mu, tr);
+                } else {
+                    tr.classList.remove('segurium-is-expanded');
+                    next.remove();
+                }
+            });
+            if (isMuOpen) showISMuDetail(mu, tr);
+        }
+
         function renderIntegrityState(data) {
             if (data.issue_mark) syncNavAlert('integrity-scanner', data.issue_mark.raised, data.issue_mark.label);
             renderISRescanNotice(data.rescan);
+            renderISMuRow(data.mu_plugins);
             var openDetail = isTbody.querySelector('.segurium-is-detail-row');
             var keepHeight = openDetail ? openDetail.offsetHeight : 0;
             isTbody.innerHTML = '';
@@ -3335,7 +3460,7 @@
         }
 
         // Pending update for a component, or null. A row without a package
-        // (an expired premium licence) shows the badge and no button.
+        // (an expired premium licence) shows the badge and no Update button.
         function pendingUpdate(comp) {
             var upd = comp.update;
             if (!upd || !upd.new_version) return null;
@@ -3347,6 +3472,21 @@
         function updatableComponent(comp) {
             var upd = pendingUpdate(comp);
             return (upd && upd.package_available && upd.can_update) ? upd : null;
+        }
+
+        // A flagged row with nothing to install: no newer release, or an
+        // offer without a package. An offer blocked only by permissions does
+        // not count, a network administrator can still install it.
+        function deletableVulnerable(comp) {
+            var upd = pendingUpdate(comp);
+            return badgedVulnerable(comp) && comp.type !== 'core' && !isSelfComp(comp) &&
+                !(upd && upd.package_available);
+        }
+
+        // WordPress holds no successful update check for the component, so
+        // an absent offer proves nothing.
+        function updateUnknown(comp) {
+            return badgedVulnerable(comp) && !pendingUpdate(comp) && !comp.update_checked;
         }
 
         function isSelfComp(comp) {
@@ -3385,8 +3525,10 @@
 
             if (updatableComponent(comp)) {
                 btns += (comp.type === 'core'
-                    ? coreUpdateLink()
+                    ? updatesScreenLink()
                     : compBtn('segurium-is-update-comp', comp, i18n.intUpdate || 'Update')) + ' ';
+            } else if (updateUnknown(comp) && seguriumScan.updateCoreUrl) {
+                btns += updatesScreenLink() + ' ';
             }
 
             if (cat === 'known') {
@@ -3403,6 +3545,9 @@
                 if (hasFixed) {
                     btns += compBtn('segurium-is-restore-comp-files', comp, i18n.intRestore || 'Restore') + ' ';
                 }
+                if (deletableVulnerable(comp)) {
+                    btns += compBtn('segurium-is-delete-comp', comp, i18n.delete || 'Delete') + ' ';
+                }
             } else {
                 // Abandoned/unknown/delisted: Delete + Ignore (component-level).
                 if (!isSelf) {
@@ -3418,7 +3563,7 @@
             // Only on a row that reads Vulnerable, and only when no newer
             // release exists. An offer the user cannot install is a
             // permission or licence problem, not a missing release.
-            if (badgedVulnerable(comp) && !pendingUpdate(comp)) {
+            if (badgedVulnerable(comp) && !pendingUpdate(comp) && !updateUnknown(comp)) {
                 btns += '<span class="segurium-is-update-note">' + escHtml(i18n.intVulnerableNoUpdate || 'No update available') + '</span>';
             }
 
@@ -3435,7 +3580,7 @@
                 escHtml(label) + '</button>';
         }
 
-        function coreUpdateLink() {
+        function updatesScreenLink() {
             return '<a class="button button-small segurium-is-update-core"' +
                 ' href="' + escAttr(seguriumScan.updateCoreUrl || '') + '">' +
                 escHtml(i18n.intUpdate || 'Update') + '</a>';
@@ -3457,10 +3602,7 @@
             });
         }
 
-        // A different leading version segment can break the site, so the
-        // click asks first. The warning names the jump; it never promises
-        // that an update without a warning is safe.
-        function confirmMajorUpdate(comp, upd, onConfirm) {
+        function confirmComponentAction(titleText, message, okLabel, onConfirm) {
             var modal   = el('segurium-confirm-modal');
             var title   = el('segurium-confirm-title');
             var content = el('segurium-confirm-content');
@@ -3468,14 +3610,9 @@
             var cancel  = el('segurium-confirm-cancel');
             var close   = el('segurium-confirm-close');
 
-            title.textContent = i18n.intUpdate || 'Update';
-            content.innerHTML = '<p>' + escHtml(
-                (i18n.intUpdateMajor || '%1$s moves from %2$s to %3$s. This is a major version change and can break your site.')
-                    .replace('%1$s', comp.comp_name || comp.slug || '')
-                    .replace('%2$s', upd.current_version || comp.version || '')
-                    .replace('%3$s', upd.new_version || '')
-            ) + '</p>';
-            okBtn.textContent = i18n.intFixAllEvictContinue || 'Continue';
+            title.textContent = titleText;
+            content.innerHTML = '<p>' + escHtml(message) + '</p>';
+            okBtn.textContent = okLabel;
             okBtn.disabled = false;
             // seguriumNotice() hides Cancel and other callers relabel it, so
             // restore both before the modal is shown.
@@ -3492,6 +3629,60 @@
                 closeModal();
                 onConfirm();
             };
+        }
+
+        // A different leading version segment can break the site, so the
+        // click asks first. The warning names the jump; it never promises
+        // that an update without a warning is safe.
+        function confirmMajorUpdate(comp, upd, onConfirm) {
+            confirmComponentAction(
+                i18n.intUpdate || 'Update',
+                (i18n.intUpdateMajor || '%1$s moves from %2$s to %3$s. This is a major version change and can break your site.')
+                    .replace('%1$s', comp.comp_name || comp.slug || '')
+                    .replace('%2$s', upd.current_version || comp.version || '')
+                    .replace('%3$s', upd.new_version || ''),
+                i18n.intFixAllEvictContinue || 'Continue',
+                onConfirm
+            );
+        }
+
+        function confirmComponentDelete(comp, onConfirm) {
+            confirmComponentAction(
+                i18n.delete || 'Delete',
+                (i18n.intConfirmDeleteComp || '%s will be deleted from your site. A backup will be created. Continue?')
+                    .replace('%s', function () { return comp.comp_name || comp.slug || ''; }),
+                i18n.delete || 'Delete',
+                onConfirm
+            );
+        }
+
+        // The server refuses to delete a file it cannot back up. `refused` holds
+        // the requests it answered with backup_too_large, each with its answer.
+        function offerDeleteWithoutBackup(refused) {
+            if (refused.length === 0) return;
+            var body = (i18n.intNoBackupBody || 'Too large to back up (limit: %s). Deleting is permanent: Restore will not be available.')
+                .replace('%s', fmtBytes(refused[0].answer.max_bytes));
+            confirmComponentAction(i18n.intNoBackupTitle || 'Delete without a backup?', body, i18n.delete || 'Delete', function () {
+                runQueue(refused.map(function (r) {
+                    return Object.assign({}, r.request, { no_backup: 1 });
+                }), {
+                    title: i18n.intFixAll || 'Fixing files...',
+                    getLabel: function (item) { return item.file_path || ''; }
+                });
+            });
+            var list = document.createElement('ul');
+            list.style.cssText = 'margin:8px 0 0 16px;list-style:disc;word-break:break-all;';
+            refused.forEach(function (r) {
+                var row = document.createElement('li');
+                row.textContent = r.request.file_path + ' (' + fmtBytes(r.answer.size) + ')';
+                list.appendChild(row);
+            });
+            el('segurium-confirm-content').appendChild(list);
+        }
+
+        function needsDeleteWithoutBackup(request, resp) {
+            return !!resp && !resp.success && !!resp.data && resp.data.code === 'backup_too_large' &&
+                request.verdict === 'new' && !request.no_backup;
         }
 
         function bindISComponentActionHandlers(tr, comp) {
@@ -3533,16 +3724,18 @@
                 runComponentUpdate(btn, comp);
             });
 
-            // Delete (abandoned/unknown/delisted): backup & delete entire component.
+            // Delete: backup & delete entire component.
             bindClick(tr, '.segurium-is-delete-comp', function (btn) {
-                btn.disabled = true;
-                post({
-                    action: 'segurium_integrity_delete_component',
-                    nonce: seguriumScan.nonce,
-                    type: comp.type, slug: comp.slug
-                }).then(function (resp) {
-                    if (!resp.success) seguriumNoticeFromError(resp.data, i18n.intDeleteFailed || 'Delete failed');
-                    loadIntegrityState();
+                confirmComponentDelete(comp, function () {
+                    btn.disabled = true;
+                    post({
+                        action: 'segurium_integrity_delete_component',
+                        nonce: seguriumScan.nonce,
+                        type: comp.type, slug: comp.slug
+                    }).then(function (resp) {
+                        if (!resp.success) seguriumNoticeFromError(resp.data, i18n.intDeleteFailed || 'Delete failed');
+                        loadIntegrityState();
+                    });
                 });
             });
 
@@ -3652,6 +3845,7 @@
             var total = queue.length;
             var i = 0;
             var firstError = null;
+            var tooLarge = [];
             var modalShown = false;
             var cleans = false;
             queue.forEach(function (item) {
@@ -3681,9 +3875,13 @@
                 }
                 // Every exit (completion, paywall, abort)
                 // surfaces the first refusal instead of dropping it.
+                // The notice and the offer share one dialog, so the offer waits
+                // for a run without other refusals.
                 if (firstError) {
                     seguriumNoticeFromError(firstError, i18n.intFixFailed || 'Fix failed');
                     firstError = null;
+                } else {
+                    offerDeleteWithoutBackup(tooLarge);
                 }
             }
 
@@ -3700,7 +3898,9 @@
                 }
                 // Keep the first refusal so it is not lost
                 // when the queue finishes (e.g. integrity_protected_file).
-                if (resp && !resp.success && !firstError) {
+                if (i > 0 && needsDeleteWithoutBackup(queue[i - 1], resp)) {
+                    tooLarge.push({ request: queue[i - 1], answer: resp.data });
+                } else if (resp && !resp.success && !firstError) {
                     firstError = resp.data || {};
                 }
                 if (modalShown) {
@@ -3832,11 +4032,12 @@
                 var fixVerdict = (d.verdict === 'unknown' || d.verdict === 'version_not_found') ? 'new' : 'modified';
                 btn.disabled = true;
                 btn.textContent = i18n.processing || '...';
-                post({
+                var request = {
                     action: 'segurium_integrity_fix_file', nonce: intNonce,
                     comp_type: d.type, comp_slug: d.slug, comp_version: d.version,
                     file_path: d.path, sha256: d.sha256, verdict: fixVerdict
-                }).then(function (r) {
+                };
+                post(request).then(function (r) {
                     // Per-file integrity-fix can hit the
                     // shared 3/30d quota when verdict='new' (delete added
                     // file). Show the upsell instead of a generic alert.
@@ -3845,7 +4046,11 @@
                         loadIntegrityState();
                         return;
                     }
-                    if (!r.success) seguriumNoticeFromError(r.data, i18n.intFixFailed || 'Fix failed');
+                    if (needsDeleteWithoutBackup(request, r)) {
+                        offerDeleteWithoutBackup([{ request: request, answer: r.data }]);
+                    } else if (!r.success) {
+                        seguriumNoticeFromError(r.data, i18n.intFixFailed || 'Fix failed');
+                    }
                     loadIntegrityState();
                 }).catch(function () { loadIntegrityState(); });
             };
@@ -3929,7 +4134,7 @@
                 btn.textContent = i18n.processing || '...';
                 post({
                     action: 'segurium_integrity_view_file', nonce: intNonce,
-                    file_path: d.path
+                    type: d.type, file_path: d.path
                 }).then(function (r) {
                     btn.disabled = false;
                     btn.textContent = i18n.view || 'View';
@@ -4571,6 +4776,7 @@
             var done = 0;
             var errors = [];
             var firstError = null;
+            var tooLarge = [];
 
             isFixAll.disabled = true;
             isBtn.disabled = true;
@@ -4590,6 +4796,8 @@
                         : (i18n.scanComplete || 'Done.');
                     if (firstError) {
                         seguriumNoticeFromError(firstError, i18n.intFixFailed || 'Fix failed');
+                    } else {
+                        offerDeleteWithoutBackup(tooLarge);
                     }
                     quotaCacheTs = 0;
                     fetchQuotaReadout();
@@ -4611,7 +4819,11 @@
                         renderQuotaReadout(resp.data.quota);
                     }
                     if (!resp.success) {
-                        if (!firstError) firstError = resp.data || {};
+                        if (needsDeleteWithoutBackup(pd, resp)) {
+                            tooLarge.push({ request: pd, answer: resp.data });
+                        } else if (!firstError) {
+                            firstError = resp.data || {};
+                        }
                         errors.push((item.data.slug || item.data.path || item.data.file_path || '') + ': ' + (resp.data && resp.data.message || 'failed'));
                     }
                     next(i + 1);

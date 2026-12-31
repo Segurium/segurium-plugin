@@ -188,6 +188,11 @@ class Segurium_Integrity_Scan_State {
 	public function start( $scan_id = '', $trigger = 'manual' ) {
 		$queue = $this->discovery->discover();
 
+		// An empty or missing must-use folder is not queued; its empty baseline makes the first file to appear read as new.
+		if ( ! in_array( Segurium_Integrity_Mu_Baseline::COMPONENT_TYPE, array_column( $queue, 'type' ), true ) ) {
+			Segurium_Integrity_Mu_Baseline::record_scan( array() );
+		}
+
 		if ( empty( $scan_id ) ) {
 			$scan_id = wp_generate_uuid4();
 		}
@@ -437,6 +442,14 @@ class Segurium_Integrity_Scan_State {
 		// so the running chunk size is $idx - $start.
 		while ( $idx < $total && ( $idx - $start ) < self::CHUNK_SIZE ) {
 			$component = $this->state['queue'][ $idx ];
+
+			if ( Segurium_Integrity_Mu_Baseline::COMPONENT_TYPE === $component['type'] ) {
+				Segurium_Integrity_Mu_Baseline::record_scan( $this->discovery->collect_hashes( $component['type'], $component['slug'] ) );
+				$slice[] = $component;
+				++$idx;
+				continue;
+			}
+
 			$reads     = is_callable( array( $this->discovery, 'current_version' ) );
 			$upgrading = $this->upgrade_in_flight();
 			$before    = $reads ? $this->discovery->current_version( $component ) : null;

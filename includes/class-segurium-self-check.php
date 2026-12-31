@@ -20,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Singleton that runs the 25-check security self-check.
+ * Singleton that runs the 26-check security self-check.
  */
 class Segurium_Self_Check {
 
@@ -32,7 +32,7 @@ class Segurium_Self_Check {
 	const HISTORY_MAX     = 10;
 	const SCAN_FRESH_DAYS = 7;
 
-	const CHECK_COUNT       = 25;
+	const CHECK_COUNT       = 26;
 	const SELF_PING_TIMEOUT = 10;
 
 	/**
@@ -75,6 +75,9 @@ class Segurium_Self_Check {
 	const PHP_FIRST_UNAFFECTED_BRANCH = '8.6';
 	const PHP_UPGRADE_TARGET          = '8.3.36';
 	const PHP_CHECK_ID                = 'php_version';
+
+	const CRON_CHECK_ID     = 'wp_cron';
+	const CRON_OVERDUE_SECS = 2 * HOUR_IN_SECONDS;
 
 	/**
 	 * 24-hour freshness window for the malware-protection scan checks.
@@ -229,8 +232,8 @@ class Segurium_Self_Check {
 	 * @param bool $force          When true, bypass the cached result. The
 	 *                             cache is also bypassed once a malware or
 	 *                             integrity scan finished after it was scored,
-	 *                             or when the PHP release or the plugin
-	 *                             version changed.
+	 *                             or when the PHP release, the plugin
+	 *                             version or the WP-Cron state changed.
 	 * @param bool $record_history When false, skip the history row. Used by
 	 *                             `apply_fix()`, whose rescores would
 	 *                             otherwise push every real run out of the
@@ -242,6 +245,7 @@ class Segurium_Self_Check {
 			$cached = get_transient( self::CACHE_KEY );
 			if ( is_array( $cached )
 				&& $this->scored_by_this_runtime( $cached )
+				&& ! $this->cron_row_outdated( $cached )
 				&& (int) ( $cached['scanned_at'] ?? 0 ) >= $this->last_scan_finished_at() ) {
 				return $cached;
 			}
@@ -1514,7 +1518,7 @@ class Segurium_Self_Check {
 	}
 
 	/**
-	 * Category 5 — 6 malware-protection checks, total 20 points.
+	 * Category 5 — 7 malware-protection checks, total 20 points.
 	 *
 	 * Verifies the configuration, freshness, and verdict of the malware
 	 * and integrity scanners — the signals that most directly affect
@@ -1650,7 +1654,113 @@ class Segurium_Self_Check {
 			)
 		);
 
+		$checks[] = $this->check_wp_cron();
+
 		return $checks;
+	}
+
+	/**
+	 * WP-Cron row. No points and no effect on the score.
+	 */
+	private function check_wp_cron() {
+		$status = self::STATUS_PASS;
+		$detail = __( 'Scheduled tasks can run.', 'segurium' );
+
+		if ( $this->cron_overdue_since() > 0 ) {
+			if ( Segurium_Platform_Snapshot::wp_cron_disabled() ) {
+				$status = self::STATUS_FAIL;
+				$detail = __( 'Requires DISABLE_WP_CRON to stay off, or a system cron job.', 'segurium' );
+			} elseif ( ! $this->wp_cron_reachable() ) {
+				$status = self::STATUS_FAIL;
+				$detail = __( 'WordPress cannot reach wp-cron.php. Ask your host to allow it.', 'segurium' );
+			}
+		}
+
+		return $this->make_check(
+			array(
+				'id'       => self::CRON_CHECK_ID,
+				'category' => self::CAT_MALWARE,
+				'label'    => __( 'WP-Cron works', 'segurium' ),
+				'status'   => $status,
+				'detail'   => $detail,
+				'fix_tab'  => self::TAB_NONE,
+				'points'   => 0,
+			)
+		);
+	}
+
+	/**
+	 * When the hourly watchdog event became overdue, 0 when cron is on time.
+	 */
+	private function cron_overdue_since() {
+		if ( wp_doing_cron() ) {
+			return 0;
+		}
+		$next = (int) wp_next_scheduled( Segurium_Scan_Runner::CRON_WATCHDOG_HOOK );
+		if ( $next <= 0 ) {
+			return 0;
+		}
+		$since = $next + self::CRON_OVERDUE_SECS;
+		return $since <= time() ? $since : 0;
+	}
+
+	/**
+	 * Whether wp-cron.php answers. A quiet site runs cron late with nothing broken.
+	 */
+	private function wp_cron_reachable() {
+		if ( defined( 'ALTERNATE_WP_CRON' ) && ALTERNATE_WP_CRON ) {
+			return true;
+		}
+
+		// wp-cron.php exits without running events when the key does not match its lock.
+		$key     = 'segurium-self-check';
+		$request = apply_filters(
+			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- core WP hook
+			'cron_request',
+			array(
+				'url'  => add_query_arg( 'doing_wp_cron', $key, site_url( 'wp-cron.php' ) ),
+				'key'  => $key,
+				'args' => array( 'sslverify' => false ),
+			),
+			$key
+		);
+
+		$args     = array_merge(
+			(array) $request['args'],
+			array(
+				'timeout'  => self::SELF_PING_TIMEOUT,
+				'blocking' => true,
+			)
+		);
+		$response = wp_remote_post( $request['url'], $args );
+		$code     = (int) wp_remote_retrieve_response_code( $response );
+		if ( $code >= 200 && $code < 300 ) {
+			return true;
+		}
+
+		Segurium_Debug::log(
+			'[segurium-self-check] wp-cron.php probe failed: '
+			. ( is_wp_error( $response ) ? $response->get_error_code() . ': ' . $response->get_error_message() : 'HTTP ' . $code )
+		);
+		return false;
+	}
+
+	/**
+	 * Whether the WP-Cron row of a stored result needs a rescore.
+	 *
+	 * @param array|null $cached Stored result.
+	 */
+	public function cron_row_outdated( $cached ) {
+		if ( ! is_array( $cached ) ) {
+			return false;
+		}
+		$statuses = array_column( (array) ( $cached['checks'] ?? array() ), 'status', 'id' );
+		$failed   = self::STATUS_FAIL === ( $statuses[ self::CRON_CHECK_ID ] ?? '' );
+		$since    = $this->cron_overdue_since();
+		if ( 0 === $since || $failed ) {
+			return 0 === $since && $failed;
+		}
+		return (int) ( $cached['scanned_at'] ?? 0 ) < max( $since, time() - HOUR_IN_SECONDS );
 	}
 
 	/**

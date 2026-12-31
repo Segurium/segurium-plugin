@@ -1233,6 +1233,7 @@ class Segurium_Verdict_Queue {
 				'timestamp' => (int) $now,
 			)
 		);
+		Segurium_Server_State::reopen_unlisted( (string) $path, (string) $sha256, (int) $now );
 	}
 
 	/**

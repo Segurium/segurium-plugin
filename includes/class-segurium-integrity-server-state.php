@@ -48,6 +48,13 @@ class Segurium_Integrity_Server_State {
 	private $update_map = null;
 
 	/**
+	 * Result of Segurium_Component_Updates::checked(), or null until read.
+	 *
+	 * @var array|null
+	 */
+	private $update_checked = null;
+
+	/**
 	 * Installed versions keyed "{type}:{slug}".
 	 *
 	 * @var array|null
@@ -123,6 +130,38 @@ class Segurium_Integrity_Server_State {
 	}
 
 	/**
+	 * Whether an absent offer means there is no newer release.
+	 *
+	 * @param string $key Component key "{type}:{slug}".
+	 * @return bool
+	 */
+	private function update_checked( $key ) {
+		if ( null === $this->update_checked ) {
+			$this->update_checked = class_exists( 'Segurium_Component_Updates' )
+				? Segurium_Component_Updates::checked()
+				: array();
+		}
+		return isset( $this->update_checked[ $key ] );
+	}
+
+	/**
+	 * Whether the component's directory exists now. Reads past PHP's stat
+	 * cache: another request may delete the component while a scan runs.
+	 *
+	 * @param string $key Component key "{type}:{slug}".
+	 * @return bool
+	 */
+	private static function on_disk( $key ) {
+		list( $type, $slug ) = explode( ':', $key, 2 );
+		if ( '' === $slug || ! in_array( $type, array( 'plugin', 'theme' ), true ) ) {
+			return false;
+		}
+		$path = ( 'plugin' === $type ? Segurium_Path_Helpers::plugins_root() : get_theme_root() ) . '/' . $slug;
+		clearstatcache( true, $path );
+		return is_dir( $path );
+	}
+
+	/**
 	 * Versions installed now, as the scan discovers them.
 	 *
 	 * @return array
@@ -151,16 +190,23 @@ class Segurium_Integrity_Server_State {
 	}
 
 	/**
-	 * Record the version a scan walked without verifying it.
+	 * Record the version a scan walked without verifying it. A deleted row
+	 * whose component is back on disk goes away: the row describes the
+	 * removed copy, and its Restore would overwrite the installed one.
 	 *
 	 * @param string $key     Component key "{type}:{slug}".
 	 * @param string $version Version on disk.
 	 * @return void
 	 */
 	public function note_scanned_version( $key, $version ) {
-		if ( isset( $this->comp_meta[ $key ] ) ) {
-			$this->comp_meta[ $key ]['scanned_version'] = (string) $version;
+		if ( ! isset( $this->comp_meta[ $key ] ) ) {
+			return;
 		}
+		if ( 'deleted' === ( $this->comp_meta[ $key ]['state'] ?? '' ) && self::on_disk( $key ) ) {
+			unset( $this->comp_meta[ $key ] );
+			return;
+		}
+		$this->comp_meta[ $key ]['scanned_version'] = (string) $version;
 	}
 
 	/**
@@ -216,18 +262,23 @@ class Segurium_Integrity_Server_State {
 
 	/**
 	 * Whether the version on disk differs from the one the last scan walked.
-	 * No scan updates a deleted row.
+	 * A deleted row differs once its component is installed again.
 	 *
 	 * @param string $key Component key "{type}:{slug}".
 	 * @return bool
 	 */
 	private function version_changed( $key ) {
-		$meta = $this->comp_meta[ $key ];
-		if ( in_array( $meta['state'] ?? 'active', array( 'deleted', 'not_found' ), true ) ) {
+		$meta  = $this->comp_meta[ $key ];
+		$state = $meta['state'] ?? 'active';
+		$gone  = in_array( $state, array( 'deleted', 'not_found' ), true );
+		if ( $gone && ! self::on_disk( $key ) ) {
 			return false;
 		}
 		$installed = $this->get_installed_versions();
 		if ( ! array_key_exists( $key, $installed ) ) {
+			return ! $gone;
+		}
+		if ( 'deleted' === $state ) {
 			return true;
 		}
 		$walked = (string) ( $meta['scanned_version'] ?? $meta['version'] ?? '' );
@@ -319,16 +370,17 @@ class Segurium_Integrity_Server_State {
 		$key      = $scan_component['type'] . ':' . $scan_component['slug'];
 		$existing = $this->comp_meta[ $key ] ?? null;
 
-		// Deleted components are preserved — don't overwrite.
-		if ( $existing && 'deleted' === ( $existing['state'] ?? '' ) ) {
+		$now   = time();
+		$state = $existing['state'] ?? 'active';
+
+		// A component deleted while the scan ran is gone again by now.
+		if ( 'deleted' === $state && ! self::on_disk( $key ) ) {
 			return;
 		}
-
-		$now = time();
+		$backup_id = 'deleted' === $state ? null : ( $existing['backup_id'] ?? null );
 
 		// Callers pass only components walked on disk.
-		$state = $existing['state'] ?? 'active';
-		if ( 'not_found' === $state ) {
+		if ( in_array( $state, array( 'deleted', 'not_found' ), true ) ) {
 			$state = 'active';
 		}
 
@@ -347,7 +399,7 @@ class Segurium_Integrity_Server_State {
 			'state'            => $state,
 			'timestamp'        => $now,
 			'ok_count'         => (int) ( $scan_component['ok_count'] ?? 0 ),
-			'backup_id'        => $existing['backup_id'] ?? null,
+			'backup_id'        => $backup_id,
 		);
 
 		$type = $scan_component['type'];
@@ -458,9 +510,10 @@ class Segurium_Integrity_Server_State {
 			$result[]            = array_merge(
 				$meta,
 				array(
-					'files'  => $this->load_files_for_component( $type, $slug ),
-					'update' => $this->pending_update( $key ),
-					'stale'  => $this->stale_reason( $type, $slug ),
+					'files'          => $this->load_files_for_component( $type, $slug ),
+					'update'         => $this->pending_update( $key ),
+					'update_checked' => $this->update_checked( $key ),
+					'stale'          => $this->stale_reason( $type, $slug ),
 				)
 			);
 		}
@@ -562,9 +615,10 @@ class Segurium_Integrity_Server_State {
 		return array_merge(
 			$this->comp_meta[ $key ],
 			array(
-				'files'  => $this->load_files_for_component( $type, $slug ),
-				'update' => $this->pending_update( $key ),
-				'stale'  => $this->stale_reason( $type, $slug ),
+				'files'          => $this->load_files_for_component( $type, $slug ),
+				'update'         => $this->pending_update( $key ),
+				'update_checked' => $this->update_checked( $key ),
+				'stale'          => $this->stale_reason( $type, $slug ),
 			)
 		);
 	}

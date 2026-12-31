@@ -72,6 +72,31 @@ class Segurium_Component_Updates {
 	}
 
 	/**
+	 * Components the last successful update check covered, as array keys
+	 * `{type}:{slug}`.
+	 *
+	 * WordPress writes `checked` only after api.wordpress.org answered.
+	 *
+	 * @return array<string, bool>
+	 */
+	public static function checked(): array {
+		$out  = array();
+		$core = get_site_transient( 'update_core' );
+		if ( is_object( $core ) && ! empty( $core->updates ) ) {
+			$out[ 'core:' . self::CORE_SLUG ] = true;
+		}
+		$plugins = get_site_transient( 'update_plugins' );
+		foreach ( array_keys( is_object( $plugins ) ? (array) ( $plugins->checked ?? array() ) : array() ) as $file ) {
+			$out[ 'plugin:' . dirname( (string) $file ) ] = true;
+		}
+		$themes = get_site_transient( 'update_themes' );
+		foreach ( array_keys( is_object( $themes ) ? (array) ( $themes->checked ?? array() ) : array() ) as $slug ) {
+			$out[ 'theme:' . $slug ] = true;
+		}
+		return $out;
+	}
+
+	/**
 	 * Whether the current user may install this kind of update. On multisite
 	 * WordPress grants these to super admins only, so a subsite administrator
 	 * sees the badge and no button.

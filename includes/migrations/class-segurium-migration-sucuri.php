@@ -59,7 +59,7 @@ class Segurium_Migration_Sucuri extends Segurium_Migration_Source {
 				__( 'Sucuri Security stores its WAF rules, geo-blocking, and malware scanning settings in the Sucuri cloud dashboard. These cannot be imported locally.', 'segurium' )
 			),
 			$this->make_item( 'waf', __( 'WAF Rules', 'segurium' ), 0, 'pending_feature', '', __( 'Segurium WAF rules (planned)', 'segurium' ) ),
-			$this->make_item( 'geo_countries', __( 'Country Blocking', 'segurium' ), 0, 'pending_feature', '', __( 'Segurium geo-blocking (available) — configure manually in the Geo Blocking tab.', 'segurium' ) ),
+			$this->make_item( 'geo_countries', __( 'Country Blocking', 'segurium' ), 0, 'skip', '', __( 'Segurium geo-blocking (available) — configure manually in the Geo Blocking tab.', 'segurium' ) ),
 		);
 	}
 

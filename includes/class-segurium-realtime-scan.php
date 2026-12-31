@@ -218,7 +218,7 @@ class Segurium_Realtime_Scan {
 			return;
 		}
 		$rt = new self( $scan->get_base_path(), $scan->get_data_dir() );
-		$rt->sync_verdicted_stream( $scan );
+		$rt->sync_snapshot_paths( $scan->verdicted_paths() );
 	}
 
 	/**
@@ -824,10 +824,10 @@ class Segurium_Realtime_Scan {
 	 * so we never half-seed state. Input is consumed in WALK_CHUNK batches so
 	 * the path list never has to be diffed against the whole baseline at once.
 	 *
-	 * @param array $relative_paths Paths relative to base_path.
+	 * @param iterable $relative_paths Paths relative to base_path.
 	 * @return int Number of snapshot rows updated or removed.
 	 */
-	public function sync_snapshot_paths( array $relative_paths ) {
+	public function sync_snapshot_paths( iterable $relative_paths ) {
 		if ( 0 === $this->snapshot_count() ) {
 			return 0;
 		}
@@ -840,45 +840,12 @@ class Segurium_Realtime_Scan {
 			if ( count( $buffer ) >= self::WALK_CHUNK ) {
 				$changed += $this->sync_chunk( $buffer, $generation, $now );
 				$buffer   = array();
+				Segurium_Scan_Runner::renew_liveness( '' );
 			}
 		}
 		if ( ! empty( $buffer ) ) {
 			$changed += $this->sync_chunk( $buffer, $generation, $now );
 		}
-		return $changed;
-	}
-
-	/**
-	 * Stream a completed scan's verdicted paths straight into the snapshot
-	 * table without ever materialising the full path list in PHP.
-	 *
-	 * @param Segurium_Scan $scan Completed scan.
-	 * @return int Rows updated or removed.
-	 */
-	public function sync_verdicted_stream( Segurium_Scan $scan ) {
-		if ( 0 === $this->snapshot_count() ) {
-			return 0;
-		}
-		$generation = $this->current_generation();
-		$now        = time();
-		$changed    = 0;
-		$buffer     = array();
-		$flush      = function () use ( &$buffer, &$changed, $generation, $now ) {
-			if ( empty( $buffer ) ) {
-				return;
-			}
-			$changed += $this->sync_chunk( $buffer, $generation, $now );
-			$buffer   = array();
-		};
-		$scan->stream_verdicted_paths(
-			function ( $rel ) use ( &$buffer, $flush ) {
-				$buffer[] = (string) $rel;
-				if ( count( $buffer ) >= self::WALK_CHUNK ) {
-					$flush();
-				}
-			}
-		);
-		$flush();
 		return $changed;
 	}
 

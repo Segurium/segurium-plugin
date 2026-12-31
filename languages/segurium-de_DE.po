@@ -3,10 +3,10 @@
 # This file is distributed under the GPL-2.0-or-later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Segurium 1.0.0\n"
+"Project-Id-Version: Segurium – Free Malware Removal & Auto Cleanup for Hacked Websites, Antivirus Scanner, Vulnerability Alerts 1.8.2\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/segurium\n"
 "POT-Creation-Date: 2026-05-05T01:13:34+02:00\n"
-"PO-Revision-Date: 2026-11-13 01:01+0000\n"
+"PO-Revision-Date: 2026-12-29 04:31+0000\n"
 "Language: de_DE\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -5337,3 +5337,69 @@ msgstr "Abgebrochen"
 
 msgid "plus VAT where it applies"
 msgstr "zzgl. MwSt., falls zutreffend"
+
+msgid "PHP stopped with a fatal error: %s"
+msgstr "PHP wurde mit einem schwerwiegenden Fehler beendet: %s"
+
+msgid "Too many files to track."
+msgstr "Zu viele Dateien zum Verfolgen."
+
+msgid "Cannot read the folder."
+msgstr "Der Ordner kann nicht gelesen werden."
+
+msgid "Scheduled tasks can run."
+msgstr "Geplante Aufgaben können laufen."
+
+msgid "Requires DISABLE_WP_CRON to stay off, or a system cron job."
+msgstr "Erfordert, dass DISABLE_WP_CRON aus bleibt, oder einen System-Cron-Job."
+
+msgid "WordPress cannot reach wp-cron.php. Ask your host to allow it."
+msgstr "WordPress erreicht wp-cron.php nicht. Bitte deinen Hoster, das zuzulassen."
+
+msgid "WP-Cron works"
+msgstr "WP-Cron funktioniert"
+
+msgid "Delete without a backup?"
+msgstr "Ohne Backup löschen?"
+
+msgid "Too large to back up (limit: %s). Deleting is permanent: Restore will not be available."
+msgstr "Zu groß für ein Backup (Grenze: %s). Das Löschen ist endgültig: Wiederherstellen ist nicht möglich."
+
+msgid "Must-use plugins"
+msgstr "Must-Use-Plugins"
+
+msgid "WordPress loads these files on every request."
+msgstr "WordPress lädt diese Dateien bei jeder Anfrage."
+
+msgid "No changes"
+msgstr "Keine Änderungen"
+
+msgid "New"
+msgstr "Neu"
+
+msgid "Changed"
+msgstr "Geändert"
+
+msgid "Accept"
+msgstr "Übernehmen"
+
+msgid "%s will be deleted from your site. A backup will be created. Continue?"
+msgstr "%s wird von deiner Website gelöscht. Ein Backup wird erstellt. Fortfahren?"
+
+msgid "The files could not be deleted. Check the file permissions and try again."
+msgstr "Die Dateien konnten nicht gelöscht werden. Prüfe die Dateirechte und versuche es erneut."
+
+msgid "File is too large to back up: %1$s, the limit is %2$s."
+msgstr "Datei ist zu groß für ein Backup: %1$s, die Grenze liegt bei %2$s."
+
+msgid "Segurium includes brute-force protection. Set the limits in the Brute-Force tab."
+msgstr "Segurium enthält einen Brute-Force-Schutz. Lege die Limits im Tab „Brute-Force“ fest."
+
+msgid "AIOS country blocking is a Premium feature and is not imported. Configure manually in the Geo Blocking tab."
+msgstr "Die AIOS-Länderblockierung ist eine Premium-Funktion und wird nicht importiert. Konfiguriere sie manuell im Tab „Geo-Blockierung“."
+
+msgid "Segurium includes two-factor authentication. Turn it on in the 2FA tab, then each user sets it up again."
+msgstr "Segurium enthält eine Zwei-Faktor-Authentifizierung. Aktiviere sie im Tab „2FA“, danach richtet jeder Benutzer sie erneut ein."
+
+msgid "Solid Security country settings are not imported. Configure manually in the Geo Blocking tab."
+msgstr "Die Ländereinstellungen von Solid Security werden nicht importiert. Konfiguriere sie manuell im Tab „Geo-Blockierung“."

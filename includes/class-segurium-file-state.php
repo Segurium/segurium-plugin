@@ -134,16 +134,29 @@ class Segurium_File_State {
 	 * @return int Rows affected.
 	 */
 	public static function mark_fixed_by_hashes( array $file_path_hashes, int $timestamp ) {
+		return self::move_by_hashes( $file_path_hashes, 'open', 'fixed', $timestamp );
+	}
+
+	/**
+	 * Move the listed rows from one status to another. A row no longer in $from keeps its status.
+	 *
+	 * @param array<string> $file_path_hashes File path SHA-256 hex strings.
+	 * @param string        $from             Status a row must hold.
+	 * @param string        $to               New status.
+	 * @param int           $timestamp        Unix timestamp.
+	 */
+	public static function move_by_hashes( array $file_path_hashes, string $from, string $to, int $timestamp ): int {
 		if ( empty( $file_path_hashes ) ) {
 			return 0;
 		}
 		global $wpdb;
 		$table = Segurium_Storage::table_name( 'file_state' );
 		$in    = implode( ',', array_fill( 0, count( $file_path_hashes ), '%s' ) );
-		$args  = array_merge( array( $table, 'fixed', $timestamp, $timestamp ), $file_path_hashes, array( 'open' ) );
+		$args  = array_merge( array( $table, $to, 'fixed' === $to ? $timestamp : 0, $timestamp ), $file_path_hashes, array( $from ) );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- SQL template uses %i for table; placeholders dynamically generated for variable-length IN-list; splat unpacks every value into a separate prepare() arg at runtime — plugin-check counts the splat statically as 1.
-		$affected = $wpdb->query( $wpdb->prepare( 'UPDATE %i SET current_status = %s, resolved_at = %d, updated_at = %d WHERE file_path_hash IN (' . $in . ') AND current_status = %s', ...$args ) );
+		$affected = $wpdb->query( $wpdb->prepare( 'UPDATE %i SET current_status = %s, resolved_at = NULLIF(%d, 0), updated_at = %d WHERE file_path_hash IN (' . $in . ') AND current_status = %s', ...$args ) );
 		if ( false === $affected ) {
+			Segurium_Debug::log( "[segurium-file-state] move {$from} to {$to} failed: " . $wpdb->last_error );
 			return 0;
 		}
 		if ( $affected > 0 ) {
@@ -153,17 +166,15 @@ class Segurium_File_State {
 	}
 
 	/**
-	 * Return every relative file_path whose projection row is currently open.
-	 * Used by Segurium_Server_State::mark_fixed_after_scan to find files
-	 * that disappeared from disk between scans.
+	 * Return file_path and file_path_hash of every row in $status.
 	 *
-	 * @return array<array{file_path:string,file_path_hash:string}>
+	 * @param string $status A current_status value.
 	 */
-	public static function list_open_paths() {
+	public static function list_by_status( string $status ): array {
 		$rows = Segurium_Storage::table_get_results(
 			'file_state',
-			"SELECT file_path, file_path_hash FROM {{table}} WHERE current_status = 'open'",
-			array(),
+			'SELECT file_path, file_path_hash FROM {{table}} WHERE current_status = %s',
+			array( $status ),
 			ARRAY_A
 		);
 		return is_array( $rows ) ? $rows : array();

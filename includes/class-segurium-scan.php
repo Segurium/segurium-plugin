@@ -325,8 +325,9 @@ class Segurium_Scan {
 			}
 			$scanner_state = $scanner->get_state();
 			if ( 'completed' === $scanner_state['status'] ) {
-				$this->state['scanner_completed'] = true;
-				$this->state['files_found']       = $scanner_state['files_found'];
+				$this->state['scanner_completed']    = true;
+				$this->state['files_found']          = $scanner_state['files_found'];
+				$this->state['scanner_result_bytes'] = (int) $scanner_state['result_bytes'];
 			}
 		}
 
@@ -820,49 +821,6 @@ class Segurium_Scan {
 	}
 
 	/**
-	 * Return the list of file paths recorded by the scanner for this scan.
-	 *
-	 * @param string|null $scanner_result_file Optional explicit result-file path.
-	 * @param int         $limit               Max number of paths to return.
-	 * @return array{paths: string[], total: int, truncated: bool}
-	 */
-	public function get_scanned_paths( $scanner_result_file = null, $limit = 1000 ) {
-		$file   = $scanner_result_file ? $scanner_result_file : $this->scanner_result_file();
-		$result = array(
-			'paths'     => array(),
-			'total'     => 0,
-			'truncated' => false,
-		);
-		if ( '' === $file || ! file_exists( $file ) ) {
-			return $result;
-		}
-
-		$handle = Segurium_Fs::open( $file, 'r' );
-		if ( ! $handle ) {
-			return $result;
-		}
-		// phpcs:ignore Generic.CodeAnalysis.AssignmentInCondition.FoundInWhileCondition
-		while ( ( $line = fgets( $handle ) ) !== false ) {
-			$line = trim( $line );
-			if ( '' === $line ) {
-				continue;
-			}
-			$record = json_decode( $line, true );
-			if ( ! is_array( $record ) || ! isset( $record['path'] ) ) {
-				continue;
-			}
-			++$result['total'];
-			if ( count( $result['paths'] ) < $limit ) {
-				$result['paths'][] = $this->make_relative_path( $record['path'] );
-			} else {
-				$result['truncated'] = true;
-			}
-		}
-		Segurium_Fs::close( $handle );
-		return $result;
-	}
-
-	/**
 	 * Return the open threats for the current (or explicit) scan by querying
 	 * the scan_findings table.
 	 *
@@ -911,30 +869,8 @@ class Segurium_Scan {
 		return $rows;
 	}
 
-	/**
-	 * Return every relative path verdicted in this scan (threats + clean).
-	 *
-	 * @return array
-	 */
-	public function get_verdicted_paths() {
-		$paths = array();
-		$this->stream_verdicted_paths(
-			function ( $rel ) use ( &$paths ) {
-				$paths[] = $rel;
-			}
-		);
-		return $paths;
-	}
-
-	/**
-	 * Stream every verdicted relative path to $cb without building the full
-	 * list in memory. The realtime snapshot sync consumes this
-	 * so a 100K+ file result set never materialises a 100K-element PHP array.
-	 *
-	 * @param callable $cb Receives each relative path.
-	 * @return void
-	 */
-	public function stream_verdicted_paths( callable $cb ) {
+	/** Yields every relative path this scan listed. The list of a large site does not fit in memory. */
+	public function verdicted_paths() {
 		$file = $this->scanner_result_file();
 		if ( '' === $file || ! file_exists( $file ) ) {
 			return;
@@ -943,18 +879,21 @@ class Segurium_Scan {
 		if ( ! $handle ) {
 			return;
 		}
-		// phpcs:ignore Generic.CodeAnalysis.AssignmentInCondition.FoundInWhileCondition
-		while ( ( $line = fgets( $handle ) ) !== false ) {
-			$line = trim( $line );
-			if ( '' === $line ) {
-				continue;
+		try {
+			// phpcs:ignore Generic.CodeAnalysis.AssignmentInCondition.FoundInWhileCondition
+			while ( ( $line = fgets( $handle ) ) !== false ) {
+				$line = trim( $line );
+				if ( '' === $line ) {
+					continue;
+				}
+				$record = json_decode( $line, true );
+				if ( is_array( $record ) && ! empty( $record['path'] ) ) {
+					yield $this->make_relative_path( $record['path'] );
+				}
 			}
-			$record = json_decode( $line, true );
-			if ( is_array( $record ) && ! empty( $record['path'] ) ) {
-				call_user_func( $cb, $this->make_relative_path( $record['path'] ) );
-			}
+		} finally {
+			Segurium_Fs::close( $handle );
 		}
-		Segurium_Fs::close( $handle );
 	}
 
 	/**
@@ -1022,9 +961,10 @@ class Segurium_Scan {
 		$listing_just_finished = false;
 
 		if ( ! $this->state['scanner_completed'] && $pass_size > 0 ) {
-			$result                       = $scanner->process_chunk( $pass_size );
-			$this->state['files_found']   = (int) $result['files_found'];
-			$this->state['files_skipped'] = isset( $result['files_skipped'] ) ? (int) $result['files_skipped'] : 0;
+			$result                              = $scanner->process_chunk( $pass_size );
+			$this->state['files_found']          = (int) $result['files_found'];
+			$this->state['files_skipped']        = isset( $result['files_skipped'] ) ? (int) $result['files_skipped'] : 0;
+			$this->state['scanner_result_bytes'] = (int) $scanner->get_state()['result_bytes'];
 			if ( ! empty( $result['completed'] ) ) {
 				$this->state['scanner_completed'] = true;
 				$listing_just_finished            = true;
@@ -1091,9 +1031,11 @@ class Segurium_Scan {
 		fseek( $handle, $read_from );
 		$last_good_offset = $read_from;
 		$files            = array();
+		// Rows past the scanner's checkpoint can belong to a worker that lost the scan.
+		$committed = isset( $this->state['scanner_result_bytes'] ) ? (int) $this->state['scanner_result_bytes'] : PHP_INT_MAX;
 		// phpcs:ignore Generic.CodeAnalysis.AssignmentInCondition.FoundInWhileCondition
 		while ( ( $line = fgets( $handle ) ) !== false ) {
-			if ( "\n" !== substr( $line, -1 ) ) {
+			if ( "\n" !== substr( $line, -1 ) || ftell( $handle ) > $committed ) {
 				break;
 			}
 			$last_good_offset = ftell( $handle );
@@ -1254,7 +1196,8 @@ class Segurium_Scan {
 			$this->base_path,
 			$workspace,
 			$listing_budget,
-			$this->exclude_patterns
+			$this->exclude_patterns,
+			(string) $this->state['scan_id']
 		);
 	}
 

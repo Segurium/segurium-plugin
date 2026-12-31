@@ -5,7 +5,7 @@ msgstr ""
 "Project-Id-Version: Segurium 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/segurium\n"
 "POT-Creation-Date: 2026-05-05T01:13:34+02:00\n"
-"PO-Revision-Date: 2026-11-11 04:34+0000\n"
+"PO-Revision-Date: 2026-12-29 04:31+0000\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "Language: tr_TR\n"
@@ -5226,3 +5226,69 @@ msgstr "İptal edildi"
 
 msgid "plus VAT where it applies"
 msgstr "geçerli olduğu durumlarda artı KDV"
+
+msgid "PHP stopped with a fatal error: %s"
+msgstr "PHP ölümcül bir hatayla durdu: %s"
+
+msgid "Too many files to track."
+msgstr "Takip edilecek çok fazla dosya var."
+
+msgid "Cannot read the folder."
+msgstr "Klasör okunamıyor."
+
+msgid "Scheduled tasks can run."
+msgstr "Zamanlanmış görevler çalışabilir."
+
+msgid "Requires DISABLE_WP_CRON to stay off, or a system cron job."
+msgstr "DISABLE_WP_CRON sabitinin kapalı kalmasını veya bir sistem cron görevini gerektirir."
+
+msgid "WordPress cannot reach wp-cron.php. Ask your host to allow it."
+msgstr "WordPress wp-cron.php dosyasına ulaşamıyor. Barındırma sağlayıcınızdan buna izin vermesini isteyin."
+
+msgid "WP-Cron works"
+msgstr "WP-Cron çalışıyor"
+
+msgid "Delete without a backup?"
+msgstr "Yedek almadan silinsin mi?"
+
+msgid "Too large to back up (limit: %s). Deleting is permanent: Restore will not be available."
+msgstr "Yedeklenemeyecek kadar büyük (sınır: %s). Silme işlemi kalıcıdır: Geri yükleme kullanılamayacak."
+
+msgid "Must-use plugins"
+msgstr "Zorunlu eklentiler"
+
+msgid "WordPress loads these files on every request."
+msgstr "WordPress bu dosyaları her istekte yükler."
+
+msgid "No changes"
+msgstr "Değişiklik yok"
+
+msgid "New"
+msgstr "Yeni"
+
+msgid "Changed"
+msgstr "Değişmiş"
+
+msgid "Accept"
+msgstr "Kabul et"
+
+msgid "%s will be deleted from your site. A backup will be created. Continue?"
+msgstr "%s sitenizden silinecek. Bir yedek oluşturulacak. Devam edilsin mi?"
+
+msgid "The files could not be deleted. Check the file permissions and try again."
+msgstr "Dosyalar silinemedi. Dosya izinlerini kontrol edip yeniden deneyin."
+
+msgid "File is too large to back up: %1$s, the limit is %2$s."
+msgstr "Dosya yedeklenemeyecek kadar büyük: %1$s, sınır %2$s."
+
+msgid "Segurium includes brute-force protection. Set the limits in the Brute-Force tab."
+msgstr "Segurium, kaba kuvvet koruması içerir. Sınırları Kaba Kuvvet sekmesinden ayarlayın."
+
+msgid "AIOS country blocking is a Premium feature and is not imported. Configure manually in the Geo Blocking tab."
+msgstr "AIOS ülke engelleme bir Premium özelliğidir ve içe aktarılmaz. Coğrafi Engelleme sekmesinden manuel olarak yapılandırın."
+
+msgid "Segurium includes two-factor authentication. Turn it on in the 2FA tab, then each user sets it up again."
+msgstr "Segurium, iki adımlı doğrulama içerir. 2FA sekmesinden etkinleştirin, ardından her kullanıcı kurulumu yeniden yapar."
+
+msgid "Solid Security country settings are not imported. Configure manually in the Geo Blocking tab."
+msgstr "Solid Security ülke ayarları içe aktarılmaz. Coğrafi Engelleme sekmesinden manuel olarak yapılandırın."

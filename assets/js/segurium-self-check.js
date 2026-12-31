@@ -556,11 +556,12 @@
 		// `historyEmpty` server flag is authoritative — it is computed
 		// from `self_check_history` rows, not from this in-memory
 		// `boot.history` (which is also empty before any run, by
-		// construction). Once one row exists the flag is false and the
-		// JS never auto-runs again. The Self-Check tab is the default-
+		// construction). Once one row exists the flag is false. The Self-Check tab is the default-
 		// active one in PHP, so DOMContentLoaded is the right hook.
 		if (boot.historyEmpty === true) {
 			runScan(false);
+		} else if (boot.cronOutdated === true) {
+			refreshAfterScan();
 		}
 	});
 })();

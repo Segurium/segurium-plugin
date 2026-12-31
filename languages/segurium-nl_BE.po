@@ -2,10 +2,10 @@
 # This file is distributed under the GPL-2.0-or-later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Segurium – Malware Removal & Cleanup, Firewall, Two-Factor Authentication 1.1.1\n"
+"Project-Id-Version: Segurium – Free Malware Removal & Auto Cleanup for Hacked Websites, Antivirus Scanner, Vulnerability Alerts 1.8.2\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/segurium\n"
 "POT-Creation-Date: 2026-08-20T03:33:10+00:00\n"
-"PO-Revision-Date: 2026-11-19 04:32+0000\n"
+"PO-Revision-Date: 2026-12-29 04:31+0000\n"
 "Last-Translator: Segurium <hello@segurium.com>\n"
 "Language-Team: Belgian Dutch <nl_BE@li.org>\n"
 "Language: nl_BE\n"
@@ -4785,7 +4785,7 @@ msgid "Scheduled tasks (WP-Cron events): hook name, schedule, interval and argum
 msgstr "Geplande taken (WP-Cron events): hooknaam, planning, interval en argumenten, en voor elke callback op de hook: naam, bestandspad, regelnummers, SHA-256 hash van het bestand en broncode."
 
 msgid "Accounts with administrator or editor rights, and accounts hidden from the user list: user ID, login name and email address in clear, roles, capabilities, registration date, and the number of application passwords and active login sessions."
-msgstr "Accounts met beheerders- of editorrechten, en accounts die verborgen zijn in de gebruikerslijst: gebruikers-ID, loginnaam en e-mailadres in leesbare vorm, rollen, rechten, registratiedatum, en het aantal applicatiewachtwoorden en actieve loginsessies."
+msgstr "Accounts met beheerders- of redacteursrechten, en accounts die verborgen zijn in de gebruikerslijst: gebruikers-ID, loginnaam en e-mailadres in leesbare vorm, rollen, rechten, registratiedatum en het aantal applicatiewachtwoorden en actieve loginsessies."
 
 msgid "Active login sessions of those accounts: user ID, a one-way session ID, IP address and browser string in clear, sign-in time and expiry time."
 msgstr "Actieve loginsessies van die accounts: gebruikers-ID, een eenwegs-sessie-ID, IP-adres en browserstring in leesbare vorm, logintijd en vervaltijd."
@@ -4860,3 +4860,69 @@ msgstr "Geannuleerd"
 
 msgid "plus VAT where it applies"
 msgstr "plus btw, indien van toepassing"
+
+msgid "PHP stopped with a fatal error: %s"
+msgstr "PHP is gestopt met een fatale fout: %s"
+
+msgid "Too many files to track."
+msgstr "Te veel bestanden om bij te houden."
+
+msgid "Cannot read the folder."
+msgstr "Kan de map niet lezen."
+
+msgid "Scheduled tasks can run."
+msgstr "Geplande taken kunnen worden uitgevoerd."
+
+msgid "Requires DISABLE_WP_CRON to stay off, or a system cron job."
+msgstr "Vereist dat DISABLE_WP_CRON uitgeschakeld blijft, of een systeem cron taak."
+
+msgid "WordPress cannot reach wp-cron.php. Ask your host to allow it."
+msgstr "WordPress kan wp-cron.php niet bereiken. Vraag je host om dit toe te staan."
+
+msgid "WP-Cron works"
+msgstr "WP-Cron werkt"
+
+msgid "Delete without a backup?"
+msgstr "Verwijderen zonder back-up?"
+
+msgid "Too large to back up (limit: %s). Deleting is permanent: Restore will not be available."
+msgstr "Te groot voor een back-up (limiet: %s). Verwijderen is definitief: Terugzetten is daarna niet beschikbaar."
+
+msgid "Must-use plugins"
+msgstr "Verplichte plugins"
+
+msgid "WordPress loads these files on every request."
+msgstr "WordPress laadt deze bestanden bij elke aanvraag."
+
+msgid "No changes"
+msgstr "Geen wijzigingen"
+
+msgid "New"
+msgstr "Nieuw"
+
+msgid "Changed"
+msgstr "Gewijzigd"
+
+msgid "Accept"
+msgstr "Accepteren"
+
+msgid "%s will be deleted from your site. A backup will be created. Continue?"
+msgstr "%s wordt verwijderd van je website. Er wordt een back-up gemaakt. Doorgaan?"
+
+msgid "The files could not be deleted. Check the file permissions and try again."
+msgstr "De bestanden konden niet worden verwijderd. Controleer de bestandsrechten en probeer het opnieuw."
+
+msgid "File is too large to back up: %1$s, the limit is %2$s."
+msgstr "Bestand is te groot voor een back-up: %1$s, de limiet is %2$s."
+
+msgid "Segurium includes brute-force protection. Set the limits in the Brute-Force tab."
+msgstr "Segurium bevat brute-force bescherming. Stel de limieten in op de tab Brute-force."
+
+msgid "AIOS country blocking is a Premium feature and is not imported. Configure manually in the Geo Blocking tab."
+msgstr "AIOS landblokkering is een Premium functie en wordt niet geïmporteerd. Configureer handmatig op de tab Geo-blokkering."
+
+msgid "Segurium includes two-factor authentication. Turn it on in the 2FA tab, then each user sets it up again."
+msgstr "Segurium bevat twee-factor authenticatie. Schakel dit in op de tab 2FA, daarna stelt elke gebruiker het opnieuw in."
+
+msgid "Solid Security country settings are not imported. Configure manually in the Geo Blocking tab."
+msgstr "Landinstellingen van Solid Security worden niet geïmporteerd. Configureer handmatig op de tab Geo-blokkering."

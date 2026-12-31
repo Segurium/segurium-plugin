@@ -2,10 +2,10 @@
 # This file is distributed under the GPL-2.0-or-later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Segurium – Malware Removal & Cleanup, Firewall, Two-Factor Authentication 1.1.2\n"
+"Project-Id-Version: Segurium – Free Malware Removal & Auto Cleanup for Hacked Websites, Antivirus Scanner, Vulnerability Alerts 1.8.2\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/segurium\n"
 "POT-Creation-Date: 2026-08-22T03:33:10+00:00\n"
-"PO-Revision-Date: 2026-08-24 12:00+0000\n"
+"PO-Revision-Date: 2026-12-29 04:31+0000\n"
 "Last-Translator: Segurium <hello@segurium.com>\n"
 "Language-Team: Danish <da@li.org>\n"
 "Language: da_DK\n"
@@ -4889,3 +4889,73 @@ msgstr "Annulleret"
 
 msgid "plus VAT where it applies"
 msgstr "plus moms, hvor det er relevant"
+
+#, php-format
+msgid "PHP stopped with a fatal error: %s"
+msgstr "PHP stoppede med en fatal fejl: %s"
+
+msgid "Too many files to track."
+msgstr "For mange filer at holde styr på."
+
+msgid "Cannot read the folder."
+msgstr "Kan ikke læse mappen."
+
+msgid "Scheduled tasks can run."
+msgstr "Planlagte opgaver kan køre."
+
+msgid "Requires DISABLE_WP_CRON to stay off, or a system cron job."
+msgstr "Kræver, at DISABLE_WP_CRON er slået fra, eller et cron-job på systemet."
+
+msgid "WordPress cannot reach wp-cron.php. Ask your host to allow it."
+msgstr "WordPress kan ikke nå wp-cron.php. Bed din hostingudbyder om at tillade det."
+
+msgid "WP-Cron works"
+msgstr "WP-Cron virker"
+
+msgid "Delete without a backup?"
+msgstr "Slet uden en sikkerhedskopi?"
+
+#, php-format
+msgid "Too large to back up (limit: %s). Deleting is permanent: Restore will not be available."
+msgstr "For stor til at sikkerhedskopiere (grænse: %s). Sletningen er permanent: Gendannelse vil ikke være muligt."
+
+msgid "Must-use plugins"
+msgstr "Must-use-plugins"
+
+msgid "WordPress loads these files on every request."
+msgstr "WordPress indlæser disse filer ved hver forespørgsel."
+
+msgid "No changes"
+msgstr "Ingen ændringer"
+
+msgid "New"
+msgstr "Ny"
+
+msgid "Changed"
+msgstr "Ændret"
+
+msgid "Accept"
+msgstr "Accepter"
+
+#, php-format
+msgid "%s will be deleted from your site. A backup will be created. Continue?"
+msgstr "%s bliver slettet fra dit websted. Der bliver oprettet en sikkerhedskopi. Vil du fortsætte?"
+
+msgid "The files could not be deleted. Check the file permissions and try again."
+msgstr "Filerne kunne ikke slettes. Tjek filrettighederne, og prøv igen."
+
+#, php-format
+msgid "File is too large to back up: %1$s, the limit is %2$s."
+msgstr "Filen er for stor til at sikkerhedskopiere: %1$s, grænsen er %2$s."
+
+msgid "Segurium includes brute-force protection. Set the limits in the Brute-Force tab."
+msgstr "Segurium har indbygget brute force-beskyttelse. Angiv grænserne under fanen Brute force."
+
+msgid "AIOS country blocking is a Premium feature and is not imported. Configure manually in the Geo Blocking tab."
+msgstr "AIOS' blokering af lande er en Premium-funktion og bliver ikke importeret. Opsæt den manuelt under fanen Geoblokering."
+
+msgid "Segurium includes two-factor authentication. Turn it on in the 2FA tab, then each user sets it up again."
+msgstr "Segurium har indbygget tofaktorgodkendelse. Slå den til under fanen 2FA. Derefter skal hver bruger opsætte den igen."
+
+msgid "Solid Security country settings are not imported. Configure manually in the Geo Blocking tab."
+msgstr "Landeindstillingerne fra Solid Security bliver ikke importeret. Opsæt dem manuelt under fanen Geoblokering."

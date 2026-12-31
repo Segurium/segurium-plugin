@@ -5,7 +5,7 @@ msgstr ""
 "Project-Id-Version: Segurium 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/segurium\n"
 "POT-Creation-Date: 2026-05-05T01:13:34+02:00\n"
-"PO-Revision-Date: 2026-08-12 12:00+0000\n"
+"PO-Revision-Date: 2026-12-29 04:31+0000\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "Language: pt_BR\n"
@@ -5261,3 +5261,80 @@ msgstr "Cancelado"
 
 msgid "plus VAT where it applies"
 msgstr "mais IVA, quando aplicável"
+
+#. translators: %s: PHP error message, in English.
+#, php-format
+msgid "PHP stopped with a fatal error: %s"
+msgstr "O PHP parou com um erro fatal: %s"
+
+msgid "Too many files to track."
+msgstr "Arquivos demais para rastrear."
+
+msgid "Cannot read the folder."
+msgstr "Não é possível ler a pasta."
+
+msgid "Scheduled tasks can run."
+msgstr "Tarefas agendadas podem ser executadas."
+
+msgid "Requires DISABLE_WP_CRON to stay off, or a system cron job."
+msgstr "Requer que DISABLE_WP_CRON permaneça desativado, ou uma tarefa cron do sistema."
+
+msgid "WordPress cannot reach wp-cron.php. Ask your host to allow it."
+msgstr "O WordPress não consegue acessar o wp-cron.php. Peça ao seu provedor para permitir."
+
+msgid "WP-Cron works"
+msgstr "O WP-Cron está funcionando"
+
+msgid "Delete without a backup?"
+msgstr "Excluir sem backup?"
+
+#. translators: %s: size limit, for example 200 MB. A list of files follows.
+#, php-format
+msgid "Too large to back up (limit: %s). Deleting is permanent: Restore will not be available."
+msgstr "Grande demais para backup (limite: %s). A exclusão é permanente: a restauração não ficará disponível."
+
+msgid "Must-use plugins"
+msgstr "Plugins must-use"
+
+msgid "WordPress loads these files on every request."
+msgstr "O WordPress carrega esses arquivos em cada solicitação."
+
+msgid "No changes"
+msgstr "Sem alterações"
+
+#. translators: marker on a file that appeared in the must-use plugins folder
+msgid "New"
+msgstr "Novo"
+
+#. translators: marker on a file of the must-use plugins folder whose content changed
+msgid "Changed"
+msgstr "Alterado"
+
+#. translators: button that accepts the listed file changes as the expected state
+msgid "Accept"
+msgstr "Aceitar"
+
+#. translators: %s: plugin or theme name
+#, php-format
+msgid "%s will be deleted from your site. A backup will be created. Continue?"
+msgstr "%s será excluído do seu site. Será criado um backup. Continuar?"
+
+msgid "The files could not be deleted. Check the file permissions and try again."
+msgstr "Não foi possível excluir os arquivos. Verifique as permissões dos arquivos e tente novamente."
+
+#. translators: 1: file size, for example 401 MB. 2: size limit, for example 200 MB.
+#, php-format
+msgid "File is too large to back up: %1$s, the limit is %2$s."
+msgstr "Arquivo grande demais para backup: %1$s, o limite é %2$s."
+
+msgid "Segurium includes brute-force protection. Set the limits in the Brute-Force tab."
+msgstr "O Segurium inclui proteção contra força bruta. Defina os limites na aba Força bruta."
+
+msgid "AIOS country blocking is a Premium feature and is not imported. Configure manually in the Geo Blocking tab."
+msgstr "O bloqueio de países do AIOS é um recurso Premium e não é importado. Configure manualmente na aba Bloqueio geográfico."
+
+msgid "Segurium includes two-factor authentication. Turn it on in the 2FA tab, then each user sets it up again."
+msgstr "O Segurium inclui autenticação de dois fatores. Ative-a na aba 2FA e, depois, cada usuário deve configurá-la novamente."
+
+msgid "Solid Security country settings are not imported. Configure manually in the Geo Blocking tab."
+msgstr "As configurações de países do Solid Security não são importadas. Configure manualmente na aba Bloqueio geográfico."

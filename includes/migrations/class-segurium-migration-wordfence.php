@@ -64,7 +64,7 @@ class Segurium_Migration_Wordfence extends Segurium_Migration_Source {
 			$this->preview_scan_exclusions(),
 			$this->preview_geo_countries(),
 			$this->preview_ip_blocks(),
-			$this->make_item( 'brute_force', __( 'Brute Force Protection', 'segurium' ), 0, 'pending_feature', '', __( 'Segurium brute force protection (planned)', 'segurium' ) ),
+			$this->make_item( 'brute_force', __( 'Brute Force Protection', 'segurium' ), 0, 'skip', '', __( 'Segurium includes brute-force protection. Set the limits in the Brute-Force tab.', 'segurium' ) ),
 			$this->preview_2fa(),
 			$this->make_item( 'waf', __( 'WAF Rules', 'segurium' ), 0, 'pending_feature', '', __( 'Segurium WAF rules (planned)', 'segurium' ) ),
 		);
